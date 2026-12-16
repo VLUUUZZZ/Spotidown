@@ -1,5 +1,7 @@
-// Voz Dalia (Microsoft Edge, gratis y sin límite) "actuada": el texto se parte en
-// frases y cada una lleva su propio ritmo, tono y pausa, para que no suene leído.
+// Voz Dalia (Microsoft Edge, gratis y sin límite), de corrido: el texto completo va en una sola
+// petición y Dalia hace sus propias pausas en comas y puntos, como cuando alguien habla.
+// (Antes se pedía frase por frase y se pegaban con pausas: la mitad del audio era silencio y sonaba
+// lenta y cortada.)
 const fs     = require('fs')
 const path   = require('path')
 const crypto = require('crypto')
@@ -7,6 +9,7 @@ const { spawn } = require('child_process')
 const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts')
 
 const VOICE = 'es-MX-DaliaNeural'
+const RATE = '+8%', PITCH = '+2Hz'
 
 function findFfmpeg() {
   for (const p of [path.join(__dirname, '..', 'ffmpeg.exe'), path.join(__dirname, 'ffmpeg.exe')])
@@ -15,47 +18,27 @@ function findFfmpeg() {
 }
 const FFMPEG = findFfmpeg()
 
-// [ritmo, tono, pausa después (s)] según cómo termina la frase
-function prosody(part) {
-  const end = part.trim().slice(-1)
-  if (end === '?') return ['+6%', '+10Hz', 0.45]
-  if (end === '!') return ['+8%', '+8Hz', 0.35]
-  if (end === '…') return ['-4%', '-2Hz', 0.4]
-  if (end === ',') return ['+4%', '+3Hz', 0.18]
-  return ['+3%', '+2Hz', 0.4]
-}
+// El texto va dentro de SSML: un "&" o "<" (p. ej. "Wisin & Yandel") rompería la petición
+const escapeXml = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const clean = text => escapeXml(String(text).replace(/\.\.\./g, '…').replace(/\s+/g, ' ').trim())
 
-function splitPhrases(text) {
-  const raw = text.replace(/\.\.\./g, '…').match(/[^.!?…,;]+[.!?…,;]*\s*/g) || [text]
-  const out = []
-  for (const p of raw.map(s => s.trim()).filter(Boolean)) {
-    // Pedacitos muy cortos ("Oye,") van pegados al siguiente para no sonar cortado
-    if (out.length && out[out.length - 1].length < 10) out[out.length - 1] += ' ' + p
-    else out.push(p)
-  }
-  return out
-}
-
-async function synth(text, rate, pitch) {
+async function synth(text) {
   const tts = new MsEdgeTTS()
   await tts.setMetadata(VOICE, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3)
-  const { audioStream } = tts.toStream(text, { rate, pitch })
+  const { audioStream } = tts.toStream(text, { rate: RATE, pitch: PITCH })
   return new Promise((resolve, reject) => {
     const chunks = []
-    const timer = setTimeout(() => reject(new Error('network')), 20000)
+    const timer = setTimeout(() => reject(new Error('network')), 30000)
     audioStream.on('data', c => chunks.push(c))
     audioStream.on('close', () => { clearTimeout(timer); tts.close?.(); chunks.length ? resolve(Buffer.concat(chunks)) : reject(new Error('network')) })
     audioStream.on('error', () => { clearTimeout(timer); reject(new Error('network')) })
   })
 }
 
-// Une las frases con sus pausas en un solo wav
-function join(files, pauses, out) {
-  const args = ['-v', 'error', '-y']
-  for (const f of files) args.push('-i', f)
-  const chains = files.map((_, i) => `[${i}:a]aresample=24000,apad=pad_dur=${pauses[i]}[a${i}]`)
-  args.push('-filter_complex', `${chains.join(';')};${files.map((_, i) => `[a${i}]`).join('')}concat=n=${files.length}:v=0:a=1[out]`,
-            '-map', '[out]', '-ac', '1', out)
+// mp3 → wav, sin el silencio que Edge deja al principio y al final (así empieza a hablar al instante)
+function toWav(mp3, out) {
+  const trim = 'silenceremove=start_periods=1:start_threshold=-45dB'
+  const args = ['-v', 'error', '-y', '-i', mp3, '-af', `${trim},areverse,${trim},areverse,apad=pad_dur=0.1`, '-ac', '1', '-ar', '24000', out]
   return new Promise((resolve, reject) => {
     const ff = spawn(FFMPEG, args, { windowsHide: true })
     ff.on('error', reject)
@@ -67,23 +50,19 @@ module.exports = function createVoice(dir) {
   const VOICE_DIR = path.join(dir, 'dj-voice')
   return {
     async say(text) {
-      const file = path.join(VOICE_DIR, crypto.createHash('sha1').update('dalia-v1' + text).digest('hex') + '.wav')
+      // v2: de corrido (las de antes, por frases, se borran solas a los 7 días con la limpieza del caché)
+      const file = path.join(VOICE_DIR, crypto.createHash('sha1').update('dalia-v2' + text).digest('hex') + '.wav')
       if (fs.existsSync(file)) return file
       fs.mkdirSync(VOICE_DIR, { recursive: true })
-      const parts = splitPhrases(text)
-      const tmp = [], pauses = []
+      const tmp = `${file}.mp3`
       try {
-        for (const [i, p] of parts.entries()) {
-          const [rate, pitch, pause] = prosody(p)
-          const f = `${file}.${i}.mp3`
-          fs.writeFileSync(f, await synth(p, rate, pitch))
-          tmp.push(f)
-          pauses.push(i === parts.length - 1 ? 0.1 : pause)
-        }
-        return await join(tmp, pauses, file)
+        fs.writeFileSync(tmp, await synth(clean(text)))
+        return await toWav(tmp, file)
       } finally {
-        for (const f of tmp) fs.rmSync(f, { force: true })
+        fs.rmSync(tmp, { force: true })
       }
     },
   }
 }
+
+Object.assign(module.exports, { clean })

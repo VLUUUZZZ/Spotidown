@@ -1,6 +1,6 @@
 // Lo que la versión de celular tenía en pantalla (mobile/src/mobile-ui.js) y faltaba en escritorio:
 // "Explorar todo", avisos cortos, "Acerca del artista", foto en la página de artista, carátulas en HD y
-// sugerencias para DJ Nat. Va después de renderer.js y usa sus funciones. El celular no carga este archivo.
+// sugerencias para DJ Nat. Va después de ui/ (la interfaz) y usa sus funciones. El celular no carga este archivo.
 ;(() => {
   if (MOBILE_UI) return
 

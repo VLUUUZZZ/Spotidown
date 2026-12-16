@@ -200,13 +200,17 @@
         <div class="lyr-stage">
           <div class="lyr-side">
             <div class="lyr-cover ph" id="lyr-cover"></div>
+            <div class="lyr-orb" id="lyr-orb"><canvas id="lyr-orb-cv"></canvas></div>
             <div class="lyr-title link-plain" id="lyr-title"></div>
             <div class="lyr-artist" id="lyr-artist"></div>
+            <div class="lyr-dj-name">DJ Nat</div>
+            <div class="lyr-dj-vibe" id="lyr-dj-vibe"></div>
             <button class="lyr-edit" id="lyr-edit">Cambiar letra</button>
           </div>
           <div class="scroller" id="lyrics-scroll">
             <div class="lyrics-inner" id="lyrics-inner"></div>
           </div>
+          <div class="lyr-dj-text" id="lyr-dj-text"></div>
         </div>
       </section>
 
@@ -425,7 +429,24 @@
   <script src="mix-plan.js"></script>
   <script src="mixer.js"></script>
   <script src="online.js"></script>
-  <script src="renderer.js"></script>
+  <!-- La interfaz, por secciones (en este orden: comparten variables) -->
+  <script src="ui/base.js"></script>
+  <script src="ui/generos.js"></script>
+  <script src="ui/mezclas.js"></script>
+  <script src="ui/navegacion.js"></script>
+  <script src="ui/inicio.js"></script>
+  <script src="ui/busqueda.js"></script>
+  <script src="ui/listas.js"></script>
+  <script src="ui/cola.js"></script>
+  <script src="ui/reproduccion.js"></script>
+  <script src="ui/estadisticas.js"></script>
+  <script src="ui/dj.js"></script>
+  <script src="ui/dj-internet.js"></script>
+  <script src="ui/dj-panel.js"></script>
+  <script src="ui/letras.js"></script>
+  <script src="ui/controles.js"></script>
+  <script src="ui/biblioteca.js"></script>
+  <script src="ui/arranque.js"></script>
   <script src="desk-ui.js"></script>
 </body>
 </html>

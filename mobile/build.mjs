@@ -7,12 +7,14 @@ import path from 'node:path'
 
 // La interfaz es la de escritorio: está en la raíz del repo (la carpeta de arriba)
 const ROOT = path.resolve(process.env.SPOTIDOWN_DESKTOP || path.join(import.meta.dirname, '..'))
-if (!fs.existsSync(path.join(ROOT, 'renderer.js'))) throw new Error('No encuentro Spotidown (escritorio) en ' + ROOT + ' (o pon su ruta en SPOTIDOWN_DESKTOP)')
+if (!fs.existsSync(path.join(ROOT, 'ui', 'base.js'))) throw new Error('No encuentro Spotidown (escritorio) en ' + ROOT + ' (o pon su ruta en SPOTIDOWN_DESKTOP)')
 const WWW = path.resolve(import.meta.dirname, 'www')
 fs.rmSync(WWW, { recursive: true, force: true })
 fs.mkdirSync(WWW, { recursive: true })
 
-for (const f of ['renderer.js', 'styles.css', 'mel.js', 'vox.js', 'mix-analysis.js', 'mix-plan.js', 'mixer.js', 'online.js', 'mix-worker.js']) fs.copyFileSync(path.join(ROOT, f), path.join(WWW, f))
+// La interfaz va partida por secciones en ui/ (antes era un solo renderer.js)
+fs.cpSync(path.join(ROOT, 'ui'), path.join(WWW, 'ui'), { recursive: true })
+for (const f of ['styles.css', 'mel.js', 'vox.js', 'mix-analysis.js', 'mix-plan.js', 'mixer.js', 'online.js', 'mix-worker.js']) fs.copyFileSync(path.join(ROOT, f), path.join(WWW, f))
 // Detección de voz para las mezclas (vox.js): los modelos y onnxruntime-web, en las mismas rutas que en escritorio
 fs.mkdirSync(path.join(WWW, 'models'), { recursive: true })
 for (const m of ['discogs-effnet-bsdynamic-1.onnx', 'voice_instrumental-discogs-effnet-1.onnx']) fs.copyFileSync(path.join(ROOT, 'models', m), path.join(WWW, 'models', m))
@@ -40,12 +42,12 @@ const SPLASH = `  <style>
 let html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')
 const need = (s, what) => { if (!html.includes(s)) throw new Error('index.html cambió: falta ' + what) }
 need('</head>', '</head>')
-need('<script src="renderer.js"></script>', 'el script de renderer.js')
+need('<script src="ui/base.js"></script>', 'los scripts de ui/')
 need('<script src="desk-ui.js"></script>', 'el script de desk-ui.js')
 html = html
   .replace(/\s*<script src="desk-ui\.js"><\/script>/, '')   // sólo de escritorio (en el celular: mobile-ui.js)
   .replace('</head>', '  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">\n  <link rel="stylesheet" href="mobile.css">\n</head>')
-  .replace('<script src="renderer.js"></script>', '<script src="api-mobile.js"></script>\n  <script src="renderer.js"></script>')
+  .replace('<script src="ui/base.js"></script>', '<script src="api-mobile.js"></script>\n  <script src="ui/base.js"></script>')
   .replace('<html', '<html class="mobile"')
   .replace('</head>', SPLASH + '\n</head>')
   .replace(/<body([^>]*)>/, '<body$1>\n  <div id="m-splash">' + LOGO + '</div>')

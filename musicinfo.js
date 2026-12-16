@@ -22,7 +22,7 @@ function readJson(p, def) {
 }
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
 
-// Las etiquetas que la app convierte en géneros y moods (renderer.js: GENRES) más las que
+// Las etiquetas que la app convierte en géneros y moods (ui/generos.js: GENRES) más las que
 // marcan a un artista como latino (LATIN_TAGS)
 const VOCAB = [
   'salsa', 'cumbia', 'cumbia sonidera', 'cumbia norteña', 'corridos tumbados', 'corridos', 'corridos bélicos', 'sierreño',

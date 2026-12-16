@@ -570,7 +570,27 @@ body.is-playing .eq i { animation: eq .8s ease-in-out infinite alternate; }
   flex: 1; min-height: 0; display: flex; align-items: center; gap: 56px;
   width: 100%; max-width: 1280px; margin: 0 auto; padding: 0 56px;
 }
-.lyr-side { flex: 0 0 auto; width: min(36%, 420px); display: flex; flex-direction: column; }
+.lyr-side { flex: 0 0 auto; width: min(36%, 420px); display: flex; flex-direction: column; position: relative; }
+/* DJ Nat en grande: mientras habla, su esfera toma el lugar de la carátula y lo que dice el de la letra;
+   al entrar la canción regresan la portada (con un saltito) y la letra, sin salir de esta vista */
+.lyr-orb { position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 1; opacity: 0; transform: scale(.8);
+  pointer-events: none; transition: opacity .45s ease, transform .45s ease; }
+.lyr-orb canvas { width: 100%; height: 100%; display: block; }
+.lyr-cover { transition: opacity .35s ease, transform .35s ease; }
+.lyr-dj-name, .lyr-dj-vibe, .lyr-dj-text { display: none; }
+#view-lyrics.dj-talk .lyr-cover { opacity: 0; transform: scale(.85); }
+#view-lyrics.dj-talk .lyr-orb { opacity: 1; transform: none; pointer-events: auto; cursor: pointer; }
+#view-lyrics.dj-talk .lyr-title, #view-lyrics.dj-talk .lyr-artist, #view-lyrics.dj-talk .lyr-edit { display: none; }
+#view-lyrics.dj-talk .lyr-dj-name { display: block; font-size: 28px; font-weight: 800; margin-top: 24px; color: #fff; }
+#view-lyrics.dj-talk .lyr-dj-vibe { display: block; font-size: 17px; margin-top: 6px; color: rgba(255,255,255,.75); min-height: 1.2em; }
+#view-lyrics.dj-talk { background-color: #3a0a12 !important; }
+#view-lyrics.dj-talk #lyrics-scroll, #view-lyrics.dj-talk .lyr-gen-pill { display: none; }
+#view-lyrics.dj-talk .lyr-dj-text { display: flex; flex: 1; align-self: stretch; align-items: center;
+  font-size: 34px; font-weight: 800; line-height: 1.3; color: #fff; animation: djtext .5s ease; }
+#view-lyrics.dj-talk .lyr-dj-text.wait { color: rgba(255,255,255,.6); font-size: 26px; }
+@keyframes djtext { from { opacity: 0; transform: translateY(14px); } }
+.lyr-cover.pop { animation: coverpop .55s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes coverpop { from { opacity: 0; transform: scale(.7); } }
 .lyr-cover {
   width: 100%; aspect-ratio: 1; border-radius: 8px; overflow: hidden;
   box-shadow: 0 18px 50px rgba(0,0,0,.45); cursor: default;
