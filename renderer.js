@@ -2673,10 +2673,10 @@ function netPrefetchNext() {
 }
 audio.addEventListener('playing', netPrefetchNext)
 
-// YouTube a veces bloquea la conexión ("confirma que no eres un bot"), casi siempre por una VPN: no
+// YouTube a veces bloquea la conexión ("confirma que no eres un bot"), por una VPN o porque desconfía de la red: no
 // sirve reintentar. Se avisa (una vez cada 2 min) y se sigue con la siguiente canción descargada
 const netBotBlock = e => /not a bot|LOGIN_REQUIRED|confirm (that )?you/i.test(String(e?.message || e || ''))
-const NET_BLOCK_MSG = 'YouTube está bloqueando tu conexión (¿tienes VPN prendida?). Para escuchar o descargar de internet apágala o excluye a Spotidown de la VPN.'
+const NET_BLOCK_MSG = 'YouTube está bloqueando tu conexión (pide confirmar que no eres un bot). Si tienes VPN, apágala o excluye a Spotidown; si no, vuelve a intentarlo más tarde.'
 let netBlockNoticeAt = 0
 function netBlocked(song) {
   netRetry = null
