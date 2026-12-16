@@ -132,6 +132,7 @@ const nextByMix = () => { mixAuto = true; try { nextSong() } finally { mixAuto =
 function userPause() { mixer.cancel(); audio.pause() }
 // "Siguiente" del usuario: cambio rápido y suave de ~1 s si hay siguiente en la lista
 function userNext() {
+  noteSkip()
   if (mixOn && !audio.paused && currentSong && upcoming(1).length) mixer.quick(nextByMix)
   else { mixer.cancel(); nextSong() }
 }

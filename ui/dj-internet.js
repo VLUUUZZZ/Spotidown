@@ -530,6 +530,7 @@ function djNextBlock() {
 // from: de dónde vino (se anota en el registro del chat para saber si fue un toque sin querer)
 function djSwitch(from = 'botón de la app') {
   dj.switches = (dj.switches || 0) + 1
+  if (dj.on && dj.vibe?.key) tasteAdd('vibe', dj.vibe.key)   // este estilo no le latió ahorita
   api.djChatLog('Evento', 'Cambiar vibra: ' + from)
   dj.thinking = true   // se ve al instante que te hizo caso
   renderDjPanel()

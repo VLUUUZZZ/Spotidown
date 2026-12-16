@@ -42,12 +42,12 @@ function pickVibe(exclude = [], avoid = [], uniform = false) {
   if (!genres.length) return null
   // (un estilo pesa un poco menos que un género: si no, salían muy seguido porque se enciman)
   const genre = uniform ? genres[Math.floor(Math.random() * genres.length)] : weightedPick(genres, g => score(g.songs) * timeBoost(g.key) *
-    (dj.played.has(g.key) ? 0.05 : 1) * (avoid.includes(g.key) ? 0.2 : 1) * (g.style ? 0.7 : 1))
+    (dj.played.has(g.key) ? 0.05 : 1) * (avoid.includes(g.key) ? 0.2 : 1) * (g.style ? 0.7 : 1) * vibeTaste(g.key))
   const inGenre = new Set(genre.songs)
   const combos = [...gg.moods, ...st.filter(x => x.mood)].map(m => ({ m, songs: m.songs.filter(s => inGenre.has(s)) })).filter(c => c.songs.length >= 6)
   // Con mood la mitad de las veces, o casi siempre si la hora pide uno (noche → triste…)
   if (combos.length && Math.random() < 0.5 + 0.2 * Math.max(...combos.map(c => timeBoost(c.m.key) - 1))) {
-    const c = weightedPick(combos, c => score(c.songs) * timeBoost(c.m.key))
+    const c = weightedPick(combos, c => score(c.songs) * timeBoost(c.m.key) * vibeTaste(`${genre.key}+${c.m.key}`))
     const key = `${genre.key}+${c.m.key}`
     if (!exclude.includes(key)) return { key, name: `${genre.name} · ${c.m.name}`, songs: c.songs, color: genre.color }
   }
@@ -99,7 +99,7 @@ function buildBlock(pool, n = 5, genre = null) {
   const artists = new Set(cands.map(s => splitArtists(s.artist)[0] || ''))
   const cap = Math.max(2, Math.ceil(n / artists.size))
   // 1–2 por bloque que nunca has escuchado (o casi), para descubrir lo que tienes guardado
-  const fresh = cands.filter(x => !heard.has(songKey(x)) && pure(x) && seenFactor(x) === 1)
+  const fresh = cands.filter(x => !heard.has(songKey(x)) && pure(x) && seenFactor(x) === 1 && !taste.skip[songKey(x)])
   let wantFresh = Math.min(fresh.length, n >= 5 ? 2 : 1)
   while (out.length < n && cands.length) {
     const pickFresh = wantFresh > 0
@@ -108,7 +108,7 @@ function buildBlock(pool, n = 5, genre = null) {
     // Tus gustos pesan menos que antes (con 2× salían siempre las mismas favoritas)
     const s = pickFresh ? from[Math.floor(Math.random() * from.length)]
       : weightedPick(from, x => (1 + Math.log1p(affinity(x)) + (likedPaths.has(x.path) ? 0.5 : 0) + (forgotten(x) ? 2 : 0)) *
-        (pure(x) ? 1 : 0.25) * seenFactor(x))
+        (pure(x) ? 1 : 0.25) * seenFactor(x) * tasteFactor(x))
     if (pickFresh) wantFresh--
     cands = cands.filter(x => x !== s)
     const a = splitArtists(s.artist)[0] || ''

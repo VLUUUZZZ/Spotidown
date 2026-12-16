@@ -205,6 +205,26 @@ test('una de internet cuyo archivo dice durar de más pasa a la siguiente al lle
   await page(`togglePlay(); return true`)
 })
 
+test('Nat aprende: lo que quitas rápido, lo que le pides y los estilos que cambias', { skip }, async () => {
+  const r = await page(`
+    taste = { skip: {}, ask: {}, vibe: {} }
+    const local = allSongs.filter(s => !s.online)
+    playList(local, 0, SONGS_CTX)
+    await new Promise(r => audio.addEventListener('playing', r, { once: true }))
+    audio.currentTime = 3
+    const s = currentSong, before = tasteFactor(s)
+    userNext()
+    const skipped = tasteFactor(s) < before
+    tasteAdd('ask', 'a:' + fold(splitArtists(s.artist)[0]))
+    const asked = tasteFactor(s) > tasteFactor({ ...s, artist: 'Nadie', path: 'x' }) / 2
+    const v0 = vibeTaste('cumbia'); tasteAdd('vibe', 'cumbia'); const changed = vibeTaste('cumbia') < v0
+    const a0 = vibeTaste('rock'); tasteAdd('ask', 'rock'); const more = vibeTaste('rock') > a0
+    countPlay(s); const forgiven = !taste.skip[songKey(s)]
+    togglePlay(); taste = { skip: {}, ask: {}, vibe: {} }; save('taste', taste)
+    return { skipped, asked, changed, more, forgiven }`)
+  assert.deepEqual(r, { skipped: true, asked: true, changed: true, more: true, forgiven: true })
+})
+
 test('si fallan 3 canciones de internet seguidas avisa una vez y sigue con las descargadas', { skip }, async () => {
   const r = await page(`
     __notes.length = 0

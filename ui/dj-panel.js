@@ -180,6 +180,9 @@ async function djAsk(text) {
     if (r.ok) plan = r.ok
   }
   if (!plan) plan = keywordPlan(text)
+  for (const id of [...(plan.genres || []), ...(plan.moods || [])]) if (vibeGroup(id)) tasteAdd('ask', id)
+  for (const a of plan.artists || []) tasteAdd('ask', 'a:' + fold(a))
+  for (const id of plan.exclude || []) if (vibeGroup(id)) tasteAdd('vibe', id)   // "sin banda": eso no
   // Canciones pedidas por nombre: van primero, tal cual (las que no tienes, de internet)
   const wanted = [...new Set((plan.songs || []).map(x => findSong(x.title, x.artist)).filter(Boolean))]
   tAsk.think = Date.now() - tAsk.t0

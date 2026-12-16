@@ -8,6 +8,7 @@ function countPlay(song) {
   const p = plays[song.path] || (plays[song.path] = { n: 0, last: 0 })
   p.n++
   p.last = Date.now()
+  if (taste.skip[songKey(song)]) tasteAdd('skip', songKey(song), -1)   // ya la escuchaste: se le perdona un salto
   playLog.push([song.path, p.last])
   if (playLog.length > 600) playLog = playLog.slice(-600)
   save('plays', plays)
@@ -254,6 +255,43 @@ function fillHomeStats() {
 function affinity(s) {
   const p = plays[s.path]
   return p ? p.n * Math.exp(-(Date.now() - p.last) / (21 * 864e5)) : 0
+}
+
+// ── Lo que Nat aprende de ti ──────────────────────────────────────────────────
+// skip: canciones que quitas rápido · ask: géneros, moods y artistas que le pides · vibe: estilos que
+// le cambias con "Cambiar". Cada cosa pesa menos con el tiempo (a los 30 días ya casi no cuenta)
+let taste = load('taste', { skip: {}, ask: {}, vibe: {} })
+const tasteNow = e => e ? e.n * Math.exp(-(Date.now() - e.last) / (30 * 864e5)) : 0
+function tasteAdd(kind, key, d = 1) {
+  if (!key) return
+  const box = taste[kind] || (taste[kind] = {})
+  const n = Math.max(0, tasteNow(box[key]) + d)
+  if (n < 0.05) delete box[key]
+  else box[key] = { n, last: Date.now() }
+  // (sólo lo más reciente: no crece sin fin)
+  const keys = Object.keys(box)
+  if (keys.length > 400) keys.sort((a, b) => box[a].last - box[b].last).slice(0, keys.length - 400).forEach(k => delete box[k])
+  save('taste', taste)
+}
+// La quitaste antes de los 30 s (o de la mitad si es corta): cuenta como "no me gusta mucho"
+function noteSkip() {
+  const s = currentSong, t = audio.currentTime || 0, d = getDur() || s?.duration || 0
+  if (!s || audio.paused || t < 1 || t >= Math.min(30, d * 0.5)) return
+  tasteAdd('skip', songKey(s))
+}
+// Peso extra (o menos) de una canción por lo que has hecho con ella y lo que le has pedido a Nat
+function tasteFactor(s) {
+  const skips = tasteNow(taste.skip[songKey(s)])
+  const asked = splitArtists(s.artist).reduce((a, x) => a + tasteNow(taste.ask['a:' + fold(x)]), 0) +
+    (s.genres || []).reduce((a, g) => a + tasteNow(taste.ask[g]), 0) * 0.5
+  return (1 + 0.5 * Math.log1p(asked)) / (1 + skips)
+}
+// Para elegir estilo: más lo que pides, menos lo que siempre cambias
+function vibeTaste(key) {
+  const base = key.split('+')[0]
+  const asked = tasteNow(taste.ask[key]) + tasteNow(taste.ask[base])
+  const changed = tasteNow(taste.vibe[key]) + 0.5 * tasteNow(taste.vibe[base])
+  return (1 + 0.6 * Math.log1p(asked)) / (1 + 0.7 * changed)
 }
 
 function weightedPick(items, weight) {
