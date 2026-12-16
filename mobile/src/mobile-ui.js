@@ -887,6 +887,7 @@ function setupGestures() {
 export function goBack() {
   const body = document.body
   if (window.__closeDjSheet?.()) return true
+  if (document.querySelector('.wrap-ov')) { window.closeWrap?.(); return true }
   if (!$('ctx-menu').hidden) { window.closeMenu?.(); return true }
   if (!$('settings').hidden) { window.closeSettings?.(); return true }
   if (body.classList.contains('m-lyrics')) { document.querySelector('.m-lyr-close').click(); return true }

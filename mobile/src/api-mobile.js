@@ -8,6 +8,7 @@ import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core'
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem'
 import { MediaSession } from '@jofr/capacitor-media-session'
 import { App } from '@capacitor/app'
+import { Share } from '@capacitor/share'
 import { TextToSpeech } from '@capacitor-community/text-to-speech'
 import { createLastfm } from './lastfm-web.js'
 import { createGemini, weatherFor } from './gemini-web.js'
@@ -332,6 +333,12 @@ if (Capacitor.isNativePlatform()) App.addListener('backButton', () => {
 })
 
 window.api = {
+  // Imagen (resumen del mes, tarjeta de una canción) → menú de compartir del teléfono (WhatsApp, historias…)
+  shareImage: wrap(async (dataUrl, name, text) => {
+    const r = await Filesystem.writeFile({ path: name, data: dataUrl.split(',')[1], directory: Directory.Cache })
+    await Share.share({ title: text || 'Spotidown', text: text || '', files: [r.uri] })
+    return true
+  }),
   // Música
   getMusicDir: async () => '/storage/emulated/0/Music',
   // MainActivity.java sirve /_music_/<ruta> (bien hecho para adelantar la canción)

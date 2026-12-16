@@ -126,6 +126,7 @@ function buildStats() {
   const empty = !d.listens
   $('stats').innerHTML = `
     <h1 class="st-title">Tus estadísticas</h1>
+    ${wrapStatsBox()}
     <button class="st-history" id="st-history">${svg(I.history, 20)}<span>Ver tu historial por fecha</span></button>
     <div class="st-chips">${[['week', 'Semana'], ['month', 'Mes'], ['all', 'Siempre']]
       .map(([k, l]) => `<button class="chip${k === statsPeriod ? ' active' : ''}" data-period="${k}">${l}</button>`).join('')}</div>
@@ -246,6 +247,7 @@ $('history').addEventListener('click', e => {
 })
 $('stats').addEventListener('click', e => { if (e.target.closest('#st-history')) navigate({ name: 'history' }) })
 function fillHomeStats() {
+  fillHomeWrap()
   const d = statsData('week')
   $('home-stats').innerHTML = `<div class="sc-num"><b>${fmtMin(d.total)}</b><span>min esta semana</span></div>
     <div class="sc-txt">${d.topArtists[0] ? `Tu artista #1: <b>${esc(d.topArtists[0].name)}</b>` : 'Tus canciones, artistas y géneros'}<span>Ver tus estadísticas</span></div>`
