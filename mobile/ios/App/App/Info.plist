@@ -2,6 +2,44 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.kashima.spotidown</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>spotidownapp</string>
+			</array>
+		</dict>
+	</array>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key><string>dj</string>
+			<key>UIApplicationShortcutItemTitle</key><string>DJ Nat</string>
+			<key>UIApplicationShortcutItemSubtitle</key><string>Que arranque tu DJ</string>
+			<key>UIApplicationShortcutItemIconType</key><string>UIApplicationShortcutIconTypePlay</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key><string>voz</string>
+			<key>UIApplicationShortcutItemTitle</key><string>Oye Nat</string>
+			<key>UIApplicationShortcutItemSubtitle</key><string>Manos libres</string>
+			<key>UIApplicationShortcutItemIconType</key><string>UIApplicationShortcutIconTypeAudio</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key><string>paso</string>
+			<key>UIApplicationShortcutItemTitle</key><string>Al ritmo de tu paso</string>
+			<key>UIApplicationShortcutItemIconType</key><string>UIApplicationShortcutIconTypeShuffle</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key><string>amigos</string>
+			<key>UIApplicationShortcutItemTitle</key><string>Escuchar con amigos</string>
+			<key>UIApplicationShortcutItemIconType</key><string>UIApplicationShortcutIconTypeShare</string>
+		</dict>
+	</array>
+	<key>NSMotionUsageDescription</key>
+	<string>Para poner música al ritmo de tus pasos cuando caminas o corres.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>

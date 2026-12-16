@@ -4,4 +4,9 @@
     <string name="title_activity_main">Spotidown</string>
     <string name="package_name">com.kashima.spotidown</string>
     <string name="custom_url_scheme">com.kashima.spotidown</string>
+    <string name="sc_dj">DJ Nat</string>
+    <string name="sc_voz">Oye Nat</string>
+    <string name="sc_paso">Al ritmo de tu paso</string>
+    <string name="sc_amigos">Escuchar con amigos</string>
+    <string name="widget_desc">DJ Nat, pausa y siguiente</string>
 </resources>

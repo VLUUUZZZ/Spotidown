@@ -13,7 +13,22 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // y suena aunque el iPhone esté en silencio, como cualquier reproductor
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         try? AVAudioSession.sharedInstance().setActive(true)
+        // Abierta desde un acceso del ícono (dejarlo presionado): se maneja como enlace
+        if let item = launchOptions?[.shortcutItem] as? UIApplicationShortcutItem {
+            openShortcut(item, application)
+            return false
+        }
         return true
+    }
+
+    /// Accesos del ícono (DJ Nat, manos libres…) → spotidownapp://<acción>, igual que desde Atajos o Siri
+    func application(_ application: UIApplication, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
+        completionHandler(openShortcut(shortcutItem, application))
+    }
+    @discardableResult
+    private func openShortcut(_ item: UIApplicationShortcutItem, _ app: UIApplication) -> Bool {
+        guard let url = URL(string: "spotidownapp://" + item.type) else { return false }
+        return ApplicationDelegateProxy.shared.application(app, open: url, options: [:])
     }
 
     func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Accesos al dejar presionado el ícono (abren la app con spotidownapp://…) -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="dj" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_dj" android:shortcutLongLabel="@string/sc_dj">
+        <intent android:action="android.intent.action.VIEW" android:data="spotidownapp://dj"
+            android:targetPackage="com.kashima.spotidown" android:targetClass="com.kashima.spotidown.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="voz" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_voz" android:shortcutLongLabel="@string/sc_voz">
+        <intent android:action="android.intent.action.VIEW" android:data="spotidownapp://voz"
+            android:targetPackage="com.kashima.spotidown" android:targetClass="com.kashima.spotidown.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="paso" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_paso" android:shortcutLongLabel="@string/sc_paso">
+        <intent android:action="android.intent.action.VIEW" android:data="spotidownapp://paso"
+            android:targetPackage="com.kashima.spotidown" android:targetClass="com.kashima.spotidown.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="amigos" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_amigos" android:shortcutLongLabel="@string/sc_amigos">
+        <intent android:action="android.intent.action.VIEW" android:data="spotidownapp://amigos"
+            android:targetPackage="com.kashima.spotidown" android:targetClass="com.kashima.spotidown.MainActivity" />
+    </shortcut>
+</shortcuts>

@@ -639,6 +639,25 @@ function setupDj() {
     else { hfListening = false; SpeechRecognition.stop?.().catch(() => {}) }
   }
 
+  // Enlaces spotidownapp://… (Atajos de iPhone, Siri, accesos del ícono, widget de Android):
+  // dj, cambia, siguiente, anterior, pausa, play, voz, paso, amigos, resumen, pide?q=…
+  window.__deepLink = url => {
+    let u
+    try { u = new URL(url) } catch { return }
+    const what = (u.host || u.pathname.replace(/^\/+/, '')).toLowerCase(), q = u.searchParams.get('q') || u.searchParams.get('texto')
+    const go = {
+      dj: () => { if (!sd.dj.on) sd.djStart() },
+      cambia: () => sd.dj.on ? sd.djSwitch() : sd.djStart(),
+      siguiente: () => window.userNext?.(), anterior: () => window.prevSong?.(),
+      pausa: () => window.userPause?.(), play: () => { if ($('audio').paused) window.togglePlay?.() },
+      voz: () => { if (!handsFree) setHandsFree(true) },
+      paso: () => { if (!body.classList.contains('m-stepmode')) window.setStepMode?.(true) },
+      amigos: () => window.openJam?.(), resumen: () => window.openWrap?.(),
+      pide: () => q && sd.djAsk(q),
+    }[what]
+    go?.()
+  }
+
   // Sugerencias armadas con tu música (géneros, moods y artistas que más tienes)
   const suggestions = () => {
     const gg = window.getGenreGroups?.()

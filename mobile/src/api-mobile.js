@@ -315,6 +315,13 @@ if (Capacitor.isNativePlatform()) {
   })
 }
 
+// Enlaces spotidownapp://… (Atajos, Siri, accesos del ícono, widget): cuando la interfaz ya está lista
+if (Capacitor.isNativePlatform()) {
+  const deep = url => { const run = () => window.__deepLink ? setTimeout(() => window.__deepLink(url), 300) : setTimeout(run, 300); run() }
+  App.addListener('appUrlOpen', e => e?.url && deep(e.url))
+  App.getLaunchUrl().then(r => r?.url && deep(r.url)).catch(() => {})
+}
+
 // En el celular los paneles tapan toda la pantalla: al abrir la app se empieza en Inicio
 try { localStorage.setItem('sd.rightMode', 'null') } catch {}
 
