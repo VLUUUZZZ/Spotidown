@@ -52,6 +52,7 @@
 
     // La que suena pasa a la tornamesa sin que se note: misma posición (< 10 ms) y cruce de 60 ms
     async function handover(my) {
+      deck.crossOrigin = audio.crossOrigin   // (de internet en escritorio: sin esto la tornamesa queda muda)
       deck.src = audio.src; deck.playbackRate = 1
       deck.currentTime = audio.currentTime + 0.2
       await deck.play()

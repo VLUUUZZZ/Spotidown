@@ -1,5 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
+// Música de internet: los errores llegan como { error } y aquí se lanzan con su mensaje limpio
+const net = (ch, ...a) => ipcRenderer.invoke(ch, ...a).then(r => { if (r.error) throw new Error(r.error); return r.ok })
+const netQuality = () => { try { return JSON.parse(localStorage.getItem('sd.netQuality')) || 'normal' } catch { return 'normal' } }
+
 contextBridge.exposeInMainWorld('api', {
   getMusicDir:      ()        => ipcRenderer.invoke('get-music-dir'),
   loadCache:        ()        => ipcRenderer.invoke('load-cache'),
@@ -35,5 +39,23 @@ contextBridge.exposeInMainWorld('api', {
   winClose:         ()        => ipcRenderer.send('win-close'),
   winMinimize:      ()        => ipcRenderer.send('win-minimize'),
   winMaximize:      ()        => ipcRenderer.send('win-maximize'),
+  // Música de internet (internet.js)
+  netOnline:        ()        => navigator.onLine,
+  netSearch:        (q, pages) => net('net-search', q, pages),
+  netAlbums:        (q)       => net('net-albums', q),
+  netAlbum:         (id, title) => net('net-album', id, title),
+  netRelated:       (id)      => net('net-related', id),
+  netStream:        (id)      => net('net-stream', id, netQuality()),
+  netDownload:      (s)       => net('net-download', { id: s.id, path: s.path, title: s.title, artist: s.artist, album: s.album, duration: s.duration, cover: s.cover }),
+  netLyrics:        (s)       => net('net-lyrics', { path: s.path, title: s.title, artist: s.artist, duration: s.duration }),
+  netCatalog:       ()        => ipcRenderer.invoke('net-catalog'),
+  netCatalogSave:   (cat)     => ipcRenderer.invoke('net-catalog-save', cat),
+  netImg:           (url)     => 'spotidown://img/?u=' + encodeURIComponent(url),
+  onNetProgress:    (cb)      => ipcRenderer.on('net-progress', (_, p) => cb(p)),
+  // Artista, carátulas grandes y registro de cortes de la voz
+  artistInfo:       (name)    => ipcRenderer.invoke('artist-info', name),
+  lastfmSimilarArtists: (name) => ipcRenderer.invoke('similar-artists', name),
+  hdCover:          (s)       => ipcRenderer.invoke('hd-cover', { path: s.path, mtime: s.mtime, title: s.title, artist: s.artist, album: s.album, online: !!s.online }),
+  djVoiceLog:       (e)       => ipcRenderer.send('dj-voice-log', e),
   onLibraryChanged: (cb)      => ipcRenderer.on('library-changed', cb),
 })

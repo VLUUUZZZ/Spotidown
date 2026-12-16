@@ -3,6 +3,3 @@ node_modules/
 dist/
 # API key personal de Last.fm
 lastfm-key.txt
-
-# App de Android: tiene su propio repo (KASHlMA/Spotidown-movil)
-mobile/

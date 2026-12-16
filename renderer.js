@@ -124,7 +124,7 @@ function fmtLong(s) {
 // encodeURI no escapa '#' ni '?', así que un archivo como "Track #1.mp3" no cargaba
 function toFileUrl(p) {
   if (api.fileUrl) return api.fileUrl(p)   // celular
-  return 'file:///' + p.split('\\').map((seg, i) => i === 0 ? seg : encodeURIComponent(seg)).join('/')
+  return 'file:///' + p.split(/[\\/]/).map((seg, i) => i === 0 ? seg : encodeURIComponent(seg)).join('/')
 }
 const fileName = p => p.split(/[\\/]/).pop()
 
@@ -668,6 +668,7 @@ function genresChanged() {
   if (libFilter === 'all' || libFilter === 'genre') refreshSidebarGenres()
   const kind = viewKind(view)
   if (kind === 'home') fillGenreShelves()
+  else if (kind === 'browse') buildBrowse()
   else if (view.name === 'genre') openCollection(true)
   if (currentSong) renderNpGenres()
 }
@@ -1021,7 +1022,7 @@ async function similarSongs(seed) {
 
 // ── Navegación ────────────────────────────────────────────────────────────────
 function viewKey(v) { return `${v.name}:${v.key ?? v.q ?? ''}` }
-function viewKind(v) { return ['home', 'lyrics', 'search', 'stats', 'history'].includes(v.name) ? v.name : 'collection' }
+function viewKind(v) { return ['home', 'lyrics', 'search', 'stats', 'history', 'browse'].includes(v.name) ? v.name : 'collection' }
 
 function navigate(v) {
   if (viewKey(v) === viewKey(view)) return
@@ -1056,7 +1057,7 @@ function goForward() {
 
 function renderView() {
   const kind = viewKind(view)
-  for (const k of ['home', 'search', 'collection', 'lyrics', 'stats', 'history']) $('view-' + k).hidden = k !== kind
+  for (const k of ['home', 'search', 'collection', 'lyrics', 'stats', 'history', 'browse']) $('view-' + k).hidden = k !== kind
   $('btn-home').classList.toggle('active', kind === 'home')
   $('btn-lyrics').classList.toggle('active', kind === 'lyrics')
   $('btn-back').disabled = !histBack.length
@@ -1073,6 +1074,7 @@ function renderView() {
   else if (kind === 'search') buildSearch()
   else if (kind === 'collection') openCollection()
   else if (kind === 'stats') buildStats()
+  else if (kind === 'browse') buildBrowse()
   else if (kind === 'history') { historyShown = 60; buildHistory() }
   else { curLyric = -1; syncLyrics(heardTime(), true) }
   markSidebar()
@@ -1489,7 +1491,7 @@ function makeBestCard(b) {
   return el
 }
 
-// Circulito rojo con ✓ en las descargadas (sólo en el celular, donde hay de internet); mientras se
+// Circulito rojo con ✓ en las descargadas (para distinguirlas de las de internet); mientras se
 // descarga, un anillo que se va llenando
 function dlBadge(s) {
   if (!api.netSearch) return ''
@@ -1557,7 +1559,7 @@ function buildSearch() {
   searchNet(q)
 }
 
-// ── Buscar en internet (sólo en el celular: api.netSearch) ──
+// ── Buscar en internet (api.netSearch: internet.js en escritorio, InternetPlugin.java en el celular) ──
 // Se busca 400 ms después de dejar de escribir; si llega una respuesta vieja se ignora
 let netSeq = 0, netTimer = 0, searchLocalCount = 0
 function searchNet(q) {
@@ -1627,7 +1629,8 @@ async function searchNetAlbums(q, my) {
 const MOBILE_UI = document.documentElement.classList.contains('mobile')
 // Carátulas de internet que la red corta (pasa con las de Google en algunas redes): se vuelven a pedir
 // por la app (/_net_, como el audio); si tampoco, se quita la imagen y queda el ícono
-if (MOBILE_UI) document.addEventListener('error', e => {
+const NET_IMG = api.netImg || (MOBILE_UI ? u => location.origin + '/_net_?u=' + encodeURIComponent(u) : null)
+if (NET_IMG) document.addEventListener('error', e => {
   const img = e.target
   // carátula de lo que suena que no cargó: se anota (cover-log) para revisarlo
   if (img?.tagName === 'IMG' && img.closest('#np-cover, #bar-cover')) try {
@@ -1635,7 +1638,7 @@ if (MOBILE_UI) document.addEventListener('error', e => {
     log.push({ at: Date.now(), title: currentSong?.title, src: String(img.src).slice(0, 200), err: 'img ' + (img.closest('[id]')?.id || '') })
     localStorage.setItem('cover-log', JSON.stringify(log.slice(-30)))
   } catch {}
-  if (img?.tagName !== 'IMG' || !/^https?:\/\//.test(img.src)) return
+  if (img?.tagName !== 'IMG' || !/^(https?|spotidown):\/\//.test(img.src)) return
   if (img.src.startsWith(location.origin) && !img.dataset.retry) return   // (de la app: sólo si ya era el reintento)
   if (img.dataset.retry) {
     if (img.parentElement?.classList.contains('m-sr-img')) { img.remove(); return }
@@ -1654,7 +1657,7 @@ if (MOBILE_UI) document.addEventListener('error', e => {
   }
   img.dataset.retry = '1'
   img.dataset.orig = img.dataset.orig || img.src
-  img.src = location.origin + '/_net_?u=' + encodeURIComponent(img.dataset.orig)
+  img.src = NET_IMG(img.dataset.orig)
 }, true)
 const DOTS = '<circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/>'
 let msr = null   // { q, m, netSongs, netAlbums, netErr, chip, items }
@@ -1972,14 +1975,15 @@ $('col-search').addEventListener('input', e => {
 })
 
 // Artista y "Mostrar todas" de la búsqueda: además de las tuyas, las de internet que no tienes
-// (sólo en el celular). Se buscan una vez por artista o búsqueda y se agregan abajo
+// Se buscan una vez por artista o búsqueda y se agregan abajo
+const UNKNOWN_ARTIST = 'Artista desconocido'   // no es nadie: no se busca en internet
 const netExtra = new Map()   // viewKey → Song[] | 'cargando'
 function withNetExtra(v, c) {
-  if (!api.netSearch || !c || !['artist', 'artistall', 'searchall', 'netalbum'].includes(v.name)) return c
+  if (!api.netSearch || !c || c.title === UNKNOWN_ARTIST || !['artist', 'artistall', 'searchall', 'netalbum'].includes(v.name)) return c
   const isArtist = v.name === 'artist' || v.name === 'artistall'
   const k = isArtist ? 'artist:' + v.key : viewKey(v), have = netExtra.get(k)
   if (Array.isArray(have)) {
-    if (MOBILE_UI && v.name === 'artist') return c   // (van en "Populares")
+    if (v.name === 'artist') return c   // (van en "Populares")
     return { ...c, songs: [...c.songs, ...have], empty: have.length ? c.empty : 'No encontré canciones en internet.' }
   }
   if (!have) {
@@ -2056,10 +2060,10 @@ function openCollection(keepScroll = false) {
   renderList()
   updateSticky()
   updatePlayButtons()
-  if (MOBILE_UI) mArtistRender(view, c)
+  if (api.netSearch) mArtistRender(view, c)
 }
 
-// ── Página del artista en el celular, como Spotify: Populares (5, con "Ver todas"), Discografía,
+// ── Página del artista, como Spotify: Populares (5, con "Ver todas"), Discografía,
 // tus canciones (la lista de siempre), Acerca del artista y "A los fans también les gusta" ──
 const netArtistAlbums = new Map(), netSimilar = new Map(), netPopular = new Map()
 function mArtistBoxes() {
@@ -2077,7 +2081,7 @@ function mArtistBoxes() {
 let mArt = null   // { key, name, popular }
 function mArtistRender(v, c) {
   const [top, bottom] = mArtistBoxes()
-  const on = (v.name === 'artist' || v.name === 'artistall') && !!api.netSearch
+  const on = (v.name === 'artist' || v.name === 'artistall') && !!api.netSearch && c.title !== UNKNOWN_ARTIST
   top.hidden = bottom.hidden = !on
   // artista: sin los filtros ni el buscador de la lista; "Todas": la lista con el estilo nuevo
   $('col-scroll').classList.toggle('m-art', on)
@@ -2619,6 +2623,7 @@ function loadAndPlay(idx) {
     playOnline(song)
     return
   }
+  audio.crossOrigin = null
   audio.src = toFileUrl(song.path)
   audio.play().catch(err => {
     // AbortError = se pidió otra canción antes de que ésta empezara (saltar rápido)
@@ -2640,6 +2645,7 @@ async function playOnline(song, resumeAt = 0) {
   try {
     const r = await withTimeout(netStreamFor(song, !!resumeAt), 12000)   // un "conectado pero sin datos" cuenta como falla
     if (my !== netLoad || song !== currentSong) return
+    audio.crossOrigin = r.url.startsWith('spotidown:') ? 'anonymous' : null   // escritorio: sin esto el motor de audio la deja muda
     audio.src = r.url
     if (resumeAt) audio.currentTime = resumeAt
     await audio.play()
@@ -2698,7 +2704,7 @@ function netFailed(song, err) {
   notify(`No se pudo cargar de internet: ${song.title}`)
   nextSong()   // si era la última: sigue el siguiente bloque de Nat o la radio
 }
-audio.addEventListener('error', () => { if (currentSong?.online && audio.src.startsWith('http')) netFailed(currentSong) })
+audio.addEventListener('error', () => { if (currentSong?.online && /^(https?|spotidown):/.test(audio.src)) netFailed(currentSong) })
 // Sin datos el audio se queda "esperando" sin marcar error: 12 s sin avanzar cuenta como falla
 audio.addEventListener('waiting', () => {
   clearTimeout(netStall)
@@ -5180,7 +5186,7 @@ async function scanLibraryNow() {
     }
     return {
       path: p, mtime,
-      title: fileName(p).replace(/\.(mp3|m4a|flac|ogg|opus|wav|aac)$/i, '').replace(/^\d+\s*[-–.]\s*/, ''),
+      title: fileName(p).replace(/\.(mp3|m4a|flac|ogg|opus|wav|aac|webm)$/i, '').replace(/^\d+\s*[-–.]\s*/, ''),
       artist: '', album: '', duration: 0, cover: null, lyrics: ''
     }
   })
@@ -5238,7 +5244,18 @@ function refreshLibraryViews() {
   const kind = viewKind(view)
   if (kind === 'home') buildHome()
   else if (kind === 'search') buildSearch()
+  else if (kind === 'browse') buildBrowse()
   else if (kind === 'collection') openCollection(true)
+}
+
+// "Explorar todo": tarjetas de géneros y moods (en el celular es la pestaña Buscar, mobile-ui.js)
+function buildBrowse() {
+  const gg = getGenreGroups()
+  $('browse-cards').innerHTML = [...gg.genres, ...gg.moods].map(g =>
+    `<button class="browse-card" data-genre="${esc(g.key)}" style="background:${rgb(g.color)}"><span>${esc(g.name)}</span><div></div></button>`).join('') ||
+    '<p class="empty-msg">Tus géneros aparecen aquí cuando se clasifique tu música.</p>'
+  const all = [...gg.genres, ...gg.moods]
+  $('browse-cards').querySelectorAll('.browse-card div').forEach((el, i) => fillCover(el, all[i].songs, I.note))
 }
 
 // ── Eventos de la UI ──────────────────────────────────────────────────────────

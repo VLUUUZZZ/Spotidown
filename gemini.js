@@ -72,13 +72,13 @@ module.exports = function createGemini(dir) {
 
   // Sesión de la API en vivo para decir `script` (una por frase). speak(mensaje) se resuelve
   // con el PCM (16 bits, 24 kHz) de ese turno; said() es lo que dijo de verdad (transcripción).
-  function openLive(script) {
+  function openLive(script, setupMs = 15000) {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(`${LIVE_URL}?key=${encodeURIComponent(settings.key)}`)
       let ready = false, closed = false, turn = null, said = ''
       const errOf = (code, reason) => code === 1008 ? 'invalid-key'
         : /quota|exhaust/i.test(String(reason)) ? 'quota' : 'network'
-      const setupTimer = setTimeout(() => ws.terminate(), 15000)
+      const setupTimer = setTimeout(() => ws.terminate(), setupMs)
       ws.on('open', () => ws.send(JSON.stringify({ setup: {
         model: 'models/' + LIVE_MODEL,
         // Temperatura baja y sin "pensar" antes de hablar: pensando, a veces no generaba audio
@@ -275,7 +275,9 @@ module.exports = function createGemini(dir) {
   async function sayNowInner(text, onChunk, id) {
     const file = fileFor(text)
     if (fs.existsSync(file)) return { file }
-    const session = await openLive(text)
+    // Alguien está esperando a Nat: si Google no conecta en 6 s o no manda audio en 6 s, se cierra y
+    // se reintenta (antes un intento atorado esperaba hasta 15 + 30 s callado)
+    const session = await openLive(text, 6000)
     if (id != null) liveNow.set(id, session)
     if (cancelled.delete(id)) { session.close(); throw new Error('cancelled') }
     let emitted = false
@@ -283,8 +285,10 @@ module.exports = function createGemini(dir) {
     // empieza con una acotación "(Con energía…)", se corta antes de que se escuche nada.
     const held = []
     let open = false, stage = false
+    const firstAudio = setTimeout(() => { if (!held.length && !emitted) session.close() }, 6000)
     const release = () => { open = emitted = true; for (const x of held.splice(0)) onChunk(x) }
     const gate = b => {
+      clearTimeout(firstAudio)
       if (open) { onChunk(b); return }
       held.push(b)
       const said = session.said().trim()
@@ -332,6 +336,7 @@ module.exports = function createGemini(dir) {
       log('falló', `en vivo: ${e.message} ${e.detail || ''}`, text)
       throw Object.assign(e, { partial: emitted })
     } finally {
+      clearTimeout(firstAudio)
       session.close()
       liveNow.delete(id)
     }

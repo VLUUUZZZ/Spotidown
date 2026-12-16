@@ -1,10 +1,13 @@
-const { app, BrowserWindow, ipcMain, shell, nativeImage, utilityProcess, session, webFrameMain } = require('electron')
+const { app, BrowserWindow, ipcMain, shell, nativeImage, utilityProcess, session, webFrameMain, protocol } = require('electron')
 const path = require('path')
 const fs   = require('fs')
 const createLastfm = require('./lastfm')
 const createGemini = require('./gemini')
 const createClaude = require('./claude')
 const createMusicInfo = require('./musicinfo')
+const createInternet = require('./internet')
+const createArtistInfo = require('./artist-info')
+const createCoversHd = require('./covers-hd')
 
 const MUSIC_DIR = app.getPath('music')
 const CACHE_PATH = path.join(app.getPath('userData'), 'music-cache.json')
@@ -14,6 +17,19 @@ const claude = createClaude(app.getPath('userData'))
 // Sin key de Last.fm: Deezer (similares) + Claude (géneros y mood)
 const musicinfo = createMusicInfo(app.getPath('userData'), claude)
 const voice  = require('./voice')(app.getPath('userData'))
+// Música de internet, foto del artista y carátulas grandes (lo que antes sólo tenía el celular)
+const internet = createInternet({ dir: app.getPath('userData'), musicDir: MUSIC_DIR, onProgress: p => toRenderer('net-progress', p) })
+const artistInfo = createArtistInfo(app.getPath('userData'))
+const hdCover = createCoversHd(app.getPath('userData'), { readPicture, toJpeg })
+
+// Lo que se toma como música (antes sólo .mp3; las descargas de internet son .m4a)
+const AUDIO_EXT = /\.(mp3|m4a|flac|ogg|opus|wav|aac|webm)$/i
+const baseTitle = p => path.basename(p).replace(AUDIO_EXT, '')
+
+// spotidown://net/<id>: el audio de internet pasa por la app (directo de YouTube el motor de audio lo deja mudo)
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'spotidown', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
+])
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -53,6 +69,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  protocol.handle('spotidown', req => internet.handle(req))
   // El reproductor incrustado de YouTube no carga sin "Referer" (la app es file://)
   session.defaultSession.webRequest.onBeforeSendHeaders(
     { urls: ['*://*.youtube-nocookie.com/*', '*://*.youtube.com/*'] },
@@ -62,7 +79,7 @@ app.whenReady().then(() => {
   watchMusicDir()
 })
 app.on('window-all-closed', () => app.quit())
-app.on('before-quit', () => { lastfm.flush(); musicinfo.flush(); saveAudio(); saveMix() })
+app.on('before-quit', () => { lastfm.flush(); musicinfo.flush(); artistInfo.flush(); saveAudio(); saveMix() })
 
 // ── Acceso directo en escritorio ──────────────────────────────────────────────
 function createShortcut() {
@@ -82,7 +99,7 @@ function createShortcut() {
 }
 
 // ── Watcher: recarga cuando se añade música ───────────────────────────────────
-// mtime de cada MP3 según el último escaneo. En Windows fs.watch también avisa
+// mtime de cada canción según el último escaneo. En Windows fs.watch también avisa
 // cuando un archivo sólo se LEE (fecha de último acceso), así que se compara el
 // mtime para no re-escanear la biblioteca cada vez que se analiza una canción.
 const knownMtimes = new Map()
@@ -98,7 +115,7 @@ function watchMusicDir() {
   }
   try {
     fs.watch(MUSIC_DIR, { recursive: true }, (_, filename) => {
-      if (!filename?.toLowerCase().endsWith('.mp3')) return
+      if (!filename || !AUDIO_EXT.test(filename)) return
       const full = path.join(MUSIC_DIR, filename)
       fs.promises.stat(full)
         .then(st => { if (knownMtimes.get(full) !== st.mtimeMs) notify() })
@@ -139,7 +156,7 @@ ipcMain.handle('scan-music', async () => {
         const full = path.join(d, entry.name)
         if (entry.isDirectory()) {
           await walk(full)
-        } else if (entry.name.toLowerCase().endsWith('.mp3')) {
+        } else if (AUDIO_EXT.test(entry.name)) {
           try {
             const stat = await fs.promises.stat(full)
             results.push({ path: full, mtime: stat.mtimeMs })
@@ -171,8 +188,32 @@ function coverToDataUrl(pic) {
   return `data:${pic.format};base64,${buf.toString('base64')}`
 }
 
-// ── IPC: leer metadata de un MP3 ─────────────────────────────────────────────
-ipcMain.handle('read-meta', async (_, filePath) => {
+// Para las carátulas en HD: la incrustada tal cual, y achicada a lo mucho a `max` px de ancho
+async function readPicture(filePath) {
+  const { parseFile } = await import('music-metadata')
+  const pic = (await parseFile(filePath, { duration: false, skipCovers: false })).common.picture?.[0]
+  return pic ? Buffer.from(pic.data) : null
+}
+function toJpeg(buf, max) {
+  const img = nativeImage.createFromBuffer(buf)
+  if (img.isEmpty()) return null
+  const out = img.getSize().width > max ? img.resize({ width: max, quality: 'best' }) : img
+  return { width: out.getSize().width, jpg: out.toJPEG(90) }
+}
+
+// Descargada de internet: título, artista, álbum, carátula y letra guardados al bajarla
+function withNetMeta(filePath, m) {
+  const d = internet.metaFor(filePath)
+  if (!d) return m
+  Object.assign(m, { title: d.title || m.title, artist: d.artist || m.artist, album: d.album || m.album })
+  if (!m.cover && d.cover) { try { m.cover = coverToDataUrl({ data: fs.readFileSync(d.cover), format: 'image/jpeg' }) } catch {} }
+  if (!m.lyrics && d.lyrics) m.lyrics = d.lyrics
+  return m
+}
+
+// ── IPC: leer metadata de una canción ────────────────────────────────────────
+ipcMain.handle('read-meta', async (_, filePath) => withNetMeta(filePath, await readMeta(filePath)))
+async function readMeta(filePath) {
   try {
     const { parseFile } = await import('music-metadata')
     const meta = await parseFile(filePath, { duration: true, skipCovers: false })
@@ -202,7 +243,7 @@ ipcMain.handle('read-meta', async (_, filePath) => {
     }
 
     return {
-      title:    tag.title  || path.basename(filePath, '.mp3').replace(/^\d+\s*[-–.]\s*/, ''),
+      title:    tag.title  || baseTitle(filePath).replace(/^\d+\s*[-–.]\s*/, ''),
       artist:   (tag.artists || [tag.artist]).filter(Boolean).join(', ') || '',
       album:    tag.album  || '',
       duration: meta.format.duration || 0,
@@ -211,9 +252,9 @@ ipcMain.handle('read-meta', async (_, filePath) => {
     }
   } catch (e) {
     console.error('read-meta ERROR:', filePath, e.message)
-    return { title: path.basename(filePath, '.mp3'), artist: '', album: '', duration: 0, cover: null, lyrics: '' }
+    return { title: baseTitle(filePath), artist: '', album: '', duration: 0, cover: null, lyrics: '' }
   }
-})
+}
 
 // ── IPC: Last.fm (géneros y radio) ───────────────────────────────────────────
 // hasKey: hay de dónde sacar géneros y similares (Last.fm con key, o si no Deezer + Claude)
@@ -223,6 +264,9 @@ ipcMain.handle('lastfm-set-key', (_, key) => lastfm.setKey(key))
 ipcMain.handle('lastfm-cached',  () => lastfm.hasKey() ? lastfm.cached() : musicinfo.cached())
 ipcMain.handle('lastfm-tags',    (_, q) => lastfm.hasKey() ? lastfm.tags(q) : musicinfo.tags(q))
 ipcMain.handle('lastfm-similar', (_, q) => lastfm.hasKey() ? lastfm.similar(q) : musicinfo.similar(q))
+// Artistas parecidos a uno ("A los fans también les gusta")
+ipcMain.handle('similar-artists', (_, name) => lastfm.hasKey() ? lastfm.similarArtists(name) : musicinfo.similarArtists(name))
+
 
 // ── IPC: análisis de audio (género por canción y "huella" para la radio) ─────
 const AUDIO_PATH = path.join(app.getPath('userData'), 'audio-features.json')
@@ -307,6 +351,27 @@ ipcMain.handle('audio-analyze', (_, files) => {
 // ── IPC: Gemini (cerebro y voz del DJ) ───────────────────────────────────────
 // Los errores viajan como { error } para que el renderer decida el respaldo
 const wrap = fn => (_, ...a) => fn(...a).then(v => ({ ok: v }), e => ({ error: e.message }))
+
+// ── IPC: música de internet (internet.js) ────────────────────────────────────
+ipcMain.handle('net-search',   wrap((q, pages) => internet.search(q, pages)))
+ipcMain.handle('net-albums',   wrap(q => internet.albums(q)))
+ipcMain.handle('net-album',    wrap((id, title) => internet.album(id, title)))
+ipcMain.handle('net-related',  wrap(id => internet.related(id)))
+ipcMain.handle('net-stream',   wrap((id, quality) => internet.stream(id, quality)))
+ipcMain.handle('net-download', wrap(song => internet.download(song)))
+ipcMain.handle('net-lyrics',   wrap(song => internet.lyrics(song)))
+ipcMain.handle('net-catalog',  () => internet.catalog())
+ipcMain.handle('net-catalog-save', (_, cat) => internet.saveCatalog(cat))
+ipcMain.handle('artist-info',  (_, name) => artistInfo.get(name))
+ipcMain.handle('hd-cover',     (_, song) => hdCover(song).catch(() => null))
+// Cortes en la voz del DJ (las últimas 100 veces que habló), para saber si es el internet
+ipcMain.on('dj-voice-log', (_, e) => {
+  const file = path.join(app.getPath('userData'), 'dj-cortes.json')
+  let log = []
+  try { log = JSON.parse(fs.readFileSync(file, 'utf8')) } catch {}
+  try { fs.writeFileSync(file, JSON.stringify([...log, { at: Date.now(), ...e }].slice(-100))) } catch {}
+})
+
 // hasKey: el DJ tiene cerebro (Gemini o Claude); gemini / claude: cuál de los dos está conectado
 ipcMain.handle('gemini-status',  () => ({ hasKey: gemini.hasKey() || claude.isOn(), gemini: gemini.hasKey(), claude: claude.isOn() }))
 ipcMain.handle('claude-set-on',  (_, on) => claude.setOn(on))
@@ -353,6 +418,9 @@ ipcMain.handle('yt-videos', async (_, artist, title, live) => {
   if (c && Date.now() - c.at < (c.ids.length ? 60 : 7) * 864e5) return c.ids
   let list
   try { list = await ytSearch(`${artist} ${title} video oficial`) } catch { return null }   // sin internet
+  // YouTube contestó sin resultados (aviso de cookies, "¿eres un robot?", VPN): no se guarda como
+  // "no tiene video" (antes esa canción se quedaba 7 días sin video)
+  if (!list.length) return null
   const t = ytFold(title), a = ytFold(artist).split(' ')[0]
   const scored = list.map(v => {
     const vt = ytFold(v.title), ch = ytFold(v.channel)

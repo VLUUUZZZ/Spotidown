@@ -126,6 +126,19 @@ module.exports = function createMusicInfo(dir, claude) {
     return data
   }
 
+  // Artistas parecidos a uno (para "A los fans también les gusta" en la página del artista)
+  async function similarArtists(name) {
+    const k = 'ar:' + norm(name)
+    const s = cache.similar[k]
+    if (fresh(s, SIM_TTL)) return s.data
+    const id = await artistId(name)
+    const r = id ? await deezer(`/artist/${id}/related?limit=15`) : null
+    const data = (r?.data || []).map(x => x.name).filter(Boolean)
+    cache.similar[k] = { data, at: Date.now() }
+    scheduleSave()
+    return data
+  }
+
   // ── Claude: géneros y mood en tandas ────────────────────────────────────────
   // Las peticiones que llegan juntas (el renderer pide de 20 en 20) se van en una sola pregunta
   let pending = [], timer = null
@@ -165,6 +178,6 @@ module.exports = function createMusicInfo(dir, claude) {
       const pick = obj => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, v.tags]))
       return { tracks: pick(cache.tracks), artists: pick(cache.artists) }
     },
-    tags, similar, flush,
+    tags, similar, similarArtists, flush,
   }
 }

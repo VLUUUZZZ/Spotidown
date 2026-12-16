@@ -130,6 +130,19 @@ module.exports = function createLastfm(dir) {
       return data
     },
 
+    // Artistas parecidos a uno (para "A los fans también les gusta" en la página del artista)
+    async similarArtists(artist) {
+      if (!settings.lastfmKey) return []
+      const k = 'ar:' + String(artist).toLowerCase()
+      const s = cache.similar[k]
+      if (fresh(s, SIM_TTL)) return s.data
+      const d = await call({ method: 'artist.getsimilar', artist, limit: '15' })
+      const data = asList(d?.similarartists?.artist).map(x => x.name).filter(Boolean)
+      cache.similar[k] = { data, at: Date.now() }
+      scheduleSave()
+      return data
+    },
+
     flush,
   }
 }

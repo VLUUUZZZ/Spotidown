@@ -153,6 +153,10 @@
         </div>
       </section>
 
+      <section id="view-browse" class="view" hidden>
+        <div class="scroller"><div class="browse"><h1>Explorar todo</h1><div class="browse-cards" id="browse-cards"></div></div></div>
+      </section>
+
       <section id="view-collection" class="view" hidden>
         <div class="col-sticky" id="col-sticky">
           <button class="big-play small" id="col-sticky-play"></button>
@@ -346,7 +350,7 @@
         <input type="checkbox" id="net-save"/><i></i>
       </label>
       <label class="modal-switch" id="net-auto-row" hidden>
-        <span><b>Descargar solas las que te gustan</b><small>Las canciones de internet a las que les das like se bajan solas con wifi, para escucharlas sin internet</small></span>
+        <span><b>Descargar solas las que te gustan</b><small>Las canciones de internet a las que les das like se bajan solas (en el celular, sólo con wifi), para escucharlas sin internet</small></span>
         <input type="checkbox" id="net-auto"/><i></i>
       </label>
       <!-- Las API keys van en un apartado aparte (se abre sólo si lo tocas) -->
@@ -391,5 +395,6 @@
   <script src="mixer.js"></script>
   <script src="online.js"></script>
   <script src="renderer.js"></script>
+  <script src="desk-ui.js"></script>
 </body>
 </html>

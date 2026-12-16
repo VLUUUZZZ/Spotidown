@@ -1,0 +1,749 @@
+/* Spotidown en el celular: la misma interfaz de escritorio acomodada para pantalla vertical,
+   parecida a la app de Spotify. Sólo aplica con html.mobile (lo pone build.mjs). */
+
+html.mobile body {
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  padding-top: env(safe-area-inset-top);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ── Arriba: logo, atrás y búsqueda ── */
+html.mobile .topbar {
+  grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 8px 12px; height: auto;
+  -webkit-app-region: no-drag;
+}
+html.mobile .win-btns, html.mobile #btn-fwd, html.mobile .tb-home { display: none !important; }
+html.mobile .app-logo { margin-right: 0; }
+html.mobile .app-logo svg { width: 30px; height: 30px; }
+html.mobile .tb-center { min-width: 0; }
+html.mobile .tb-search { height: 44px; width: 100%; }
+html.mobile .tb-search input { font-size: 16px; }   /* 16px: Android no hace zoom al escribir */
+
+/* ── En medio: una sola columna; la biblioteca y los paneles van a pantalla completa ── */
+html.mobile .app-layout { grid-template-columns: minmax(0, 1fr); padding: 0; gap: 0; position: relative; }
+html.mobile .panel { border-radius: 0; }
+html.mobile .sidebar { display: none; }
+html.mobile body.show-lib .sidebar {
+  display: flex; position: absolute; inset: 0; z-index: 20; width: auto;
+}
+html.mobile body.show-lib .sidebar .sb-header span,
+html.mobile body.show-lib .sidebar .sb-chips,
+html.mobile body.show-lib .sidebar .lib-text { display: revert !important; }
+html.mobile .rightpanel {
+  position: absolute !important; inset: 0 !important; width: auto !important; z-index: 30;
+  box-shadow: none !important;
+}
+html.mobile .rp-body { padding: 0 16px 16px; }
+html.mobile .view, html.mobile .scroller { -webkit-overflow-scrolling: touch; }
+html.mobile ::-webkit-scrollbar { width: 0; height: 0; }
+
+/* Botones más grandes para el dedo */
+html.mobile .bar-btn { width: 40px; height: 40px; }
+
+/* ── Abajo: mini reproductor (como Spotify) ── */
+html.mobile .player-bar {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  height: 64px; margin: 0 8px; padding: 0 8px; border-radius: 8px; background: #2a1517; position: relative;
+}
+html.mobile .bar-left { min-width: 0; }
+html.mobile .bar-left .like-btn { display: none; }
+html.mobile .bar-center { display: contents; }
+html.mobile .bar-controls { gap: 0; }
+html.mobile #btn-shuffle, html.mobile #btn-prev, html.mobile #btn-repeat { display: none; }
+html.mobile .bar-seek {
+  position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; margin: 0;
+}
+html.mobile .bar-seek > span { display: none; }
+html.mobile .bar-seek .slider-track { height: 2px; }
+html.mobile .bar-right { display: none; }
+
+/* ── Barra de abajo: Inicio, Buscar, Tu biblioteca, DJ ── */
+.m-nav { display: none; }
+html.mobile .m-nav {
+  display: grid; grid-template-columns: repeat(4, 1fr); height: 60px;
+  padding-bottom: env(safe-area-inset-bottom); background: linear-gradient(transparent, #000 40%);
+}
+html.mobile body.rp-np .m-nav { display: none; }
+.m-nav button {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  font-size: 11px; color: var(--t2);
+}
+.m-nav button.on { color: var(--white); }
+.m-nav svg { width: 24px; height: 24px; }
+
+/* Ajustes y ventanas: a lo ancho */
+html.mobile .modal { max-width: none; margin: 0 8px; }
+
+/* ── Como la app de Spotify ── */
+/* La búsqueda sólo en la pestaña Buscar; en las demás arriba nada más va el logo */
+html.mobile body:not([data-tab="search"]) .tb-center { display: none; }
+html.mobile body:not([data-tab="search"]) .topbar { grid-template-columns: auto 1fr; }
+html.mobile body[data-tab="search"] .tb-search { background: #fff; color: #121212; border-radius: 6px; }
+html.mobile body[data-tab="search"] .tb-search input { color: #121212; }
+html.mobile body[data-tab="search"] .tb-search input::placeholder { color: #535353; }
+
+/* Buscar → Explorar todo */
+.m-browse { display: none; }
+html.mobile .m-browse:not([hidden]) {
+  display: block; position: absolute; inset: 0; z-index: 15; overflow-y: auto;
+  background: var(--bg); padding: 8px 16px 24px;
+}
+.m-browse h2 { font-size: 16px; font-weight: 700; margin: 8px 0 14px; }
+.m-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.m-card {
+  position: relative; height: 96px; border-radius: 8px; overflow: hidden; text-align: left;
+  padding: 12px; font-size: 16px; font-weight: 700; color: #fff; align-items: flex-start; display: flex;
+}
+.m-card span { position: relative; z-index: 1; max-width: 70%; }
+.m-card img {
+  position: absolute; right: -12px; bottom: -6px; width: 64px; height: 64px; border-radius: 4px;
+  transform: rotate(25deg); box-shadow: 0 4px 12px rgba(0,0,0,.4);
+}
+.m-empty { color: var(--t2); grid-column: 1 / -1; }
+
+/* Mini reproductor del color de la portada */
+html.mobile .player-bar { background: var(--m-tint, #2a1517); transition: background .4s; }
+
+/* "Reproduciendo": degradado del color de la portada, flecha hacia abajo y
+   "Reproduciendo desde" arriba */
+html.mobile body.rp-np .rightpanel { background: linear-gradient(var(--m-tint, #3a1a1d), var(--panel) 75%); }
+html.mobile body.rp-np .rp-header { flex-direction: row-reverse; justify-content: space-between; text-align: center; }
+html.mobile body.rp-np #rp-title {
+  flex: 1; display: flex; flex-direction: column; font-size: 13px; font-weight: 700; margin-right: 32px;
+}
+html.mobile body.rp-np #rp-title::before {
+  content: 'REPRODUCIENDO DESDE'; font-size: 10px; letter-spacing: 1px; font-weight: 600; color: rgba(255,255,255,.7);
+}
+html.mobile .rp-close svg { width: 28px; height: 28px; }
+html.mobile body.rp-np .np-cover, html.mobile body.rp-np .np-media { box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+/* Pantalla completa: sin la barra de arriba */
+html.mobile body.rp-np .topbar { display: none; }
+/* Tarjetitas de Inicio como en Spotify: sin el hueco del botón de play (es para el mouse) */
+html.mobile .tile { height: 56px; }
+html.mobile .tile-img { width: 56px; height: 56px; }
+html.mobile .tile-name { padding: 0 8px 0 10px; font-size: 13px; }
+html.mobile .tile .card-play, html.mobile .tile button { display: none; }
+
+/* ── Acomodo tomado de la app de Spotify (capturas del celular) ── */
+/* Arriba: logo (en Spotify tu foto) + título de la pestaña; en Inicio, los filtros */
+html.mobile .topbar { grid-template-columns: auto minmax(0, 1fr) !important; padding: 10px 16px 6px; }
+html.mobile .tb-left { gap: 12px; }
+html.mobile #btn-back { display: none; }
+.m-head { display: none; }
+html.mobile .m-head { display: flex; align-items: center; gap: 12px; min-width: 0; overflow: hidden; }
+html.mobile .m-title { font-size: 24px; font-weight: 700; letter-spacing: -.3px; white-space: nowrap; }
+html.mobile .m-title:empty { display: none; }
+/* Sin el botón de ajustes de Last.fm en Tu biblioteca (Ajustes ya está abajo) */
+html.mobile #btn-settings, html.mobile body.show-lib .sidebar .sb-header { display: none !important; }
+html.mobile body[data-tab="search"] .tb-center { display: flex !important; grid-column: 1 / -1; margin-top: 10px; }
+html.mobile body[data-tab="search"] .tb-search { height: 48px; border-radius: 4px; }
+
+/* Inicio: sin el saludo grande ni el fondo de color */
+html.mobile #home-greeting, html.mobile .home-bg { display: none; }
+html.mobile .home-content { padding: 6px 16px 24px; }
+html.mobile .shelf-head h2 { font-size: 21px; }
+
+/* Tu biblioteca: el título va arriba; aquí quedan los filtros, el engrane y filas grandes */
+html.mobile body.show-lib .sidebar .sb-header > svg,
+html.mobile body.show-lib .sidebar .sb-header > span { display: none !important; }
+html.mobile body.show-lib .sidebar .sb-header { justify-content: flex-end; padding: 4px 16px 0; min-height: 0; }
+html.mobile body.show-lib .sidebar { flex-direction: column; }
+html.mobile body.show-lib .sidebar .sb-chips { order: -1; padding: 6px 16px 10px; }
+html.mobile .lib-list li { padding: 8px 16px; gap: 14px; }
+html.mobile .lib-thumb { width: 64px; height: 64px; }
+html.mobile .lib-name { font-size: 16px; }
+html.mobile .lib-sub { font-size: 13px; }
+
+/* Mini reproductor: play sin círculo, el corazón a la mano y sin "siguiente" */
+html.mobile body:not(.rp-np) .bar-play-btn { background: none !important; color: #fff !important; width: 44px; height: 44px; }
+html.mobile body:not(.rp-np) .bar-play-btn svg { width: 26px; height: 26px; }
+html.mobile body:not(.rp-np) #btn-next { display: none; }
+html.mobile .bar-left .like-btn:not([hidden]) { display: flex; margin-left: auto; }
+html.mobile .bar-thumb { width: 44px; height: 44px; border-radius: 4px; }
+html.mobile .bar-title { font-size: 14px; font-weight: 700; }
+html.mobile .bar-artist { font-size: 13px; color: rgba(255,255,255,.75); }
+/* En el mini reproductor el título y el artista no son ligas (en escritorio el título abre el álbum):
+   tocarlos abre Reproduciendo, como el resto de la barra, y sin el subrayado que se quedaba pegado */
+html.mobile .bar-info, html.mobile .bar-info * { pointer-events: none; text-decoration: none !important; }
+html.mobile .player-bar { border-radius: 6px; height: 60px; }
+
+/* Reproduciendo: "Reproduciendo desde" chico y el nombre en negritas; título grande */
+html.mobile body.rp-np #rp-title { font-size: 13px; }
+html.mobile body.rp-np #rp-title::before { content: 'Reproduciendo desde'; letter-spacing: 0; font-size: 12px; font-weight: 400; text-transform: none; }
+html.mobile body.rp-np .np-cover { border-radius: 8px; }
+html.mobile body.rp-np .np-title { font-size: 22px; }
+html.mobile body.rp-np .np-artist { font-size: 16px; color: rgba(255,255,255,.7); }
+
+/* Barra de abajo: íconos grandes y degradado a negro, sin fondo sólido */
+html.mobile .m-nav svg { width: 26px; height: 26px; }
+html.mobile .m-nav { background: linear-gradient(rgba(0,0,0,.2), #000 55%); }
+/* Cada parte en su renglón: al esconder la barra de arriba (Reproduciendo) las demás se
+   recorrían y los controles quedaban fuera de la pantalla */
+html.mobile .topbar { grid-row: 1; }
+html.mobile .app-layout { grid-row: 2; }
+html.mobile .player-bar { grid-row: 3; }
+html.mobile .m-nav { grid-row: 4; }
+
+/* ── Reproduciendo como Spotify: título → barra de tiempo (tiempos abajo) → botones → letra ── */
+html.mobile body.rp-np .player-bar { display: none; }
+html.mobile .m-host .bar-center { display: flex; flex-direction: column-reverse; gap: 14px; margin: 4px 0 6px; }
+html.mobile .m-host .bar-seek {
+  position: static; display: grid; grid-template-columns: 1fr 1fr; row-gap: 6px; height: auto; margin: 0;
+}
+html.mobile .m-host .bar-seek .slider-track { grid-column: 1 / -1; grid-row: 1; height: 4px; }
+html.mobile .m-host .bar-seek .slider-thumb { opacity: 1; }
+html.mobile .m-host .bar-seek > span { display: block; grid-row: 2; font-size: 12px; text-align: left; min-width: 0; }
+html.mobile .m-host .bar-seek > span:last-child { text-align: right; }
+html.mobile .m-host .bar-controls { display: flex; width: 100%; justify-content: space-between; align-items: center; }
+html.mobile .m-host .bar-controls .bar-btn { display: flex; width: 48px; height: 48px; }
+html.mobile .m-host .bar-controls .bar-btn svg { width: 28px; height: 28px; }
+html.mobile .m-host .bar-play-btn { width: 72px !important; height: 72px !important; background: #fff !important; color: #000 !important; border-radius: 50%; }
+html.mobile .m-host .bar-play-btn svg { width: 30px !important; height: 30px !important; }
+/* Fila de abajo de los controles (en Spotify: dispositivos, compartir, cola) */
+.m-np-extra { display: flex; justify-content: space-between; margin: 6px 0 22px; }
+.m-np-extra .bar-btn { display: flex; width: 40px; height: 40px; color: rgba(255,255,255,.85); }
+.m-np-extra .bar-btn svg { width: 24px; height: 24px; }
+/* El visualizador no está en el Reproduciendo de Spotify */
+html.mobile #rp-np .spectrum { display: none; }
+html.mobile #rp-np .np-row { margin-bottom: 14px; }
+
+/* ── Letra a pantalla completa como Spotify ── */
+.m-lyr-head, .m-lyr-foot { display: none; }
+html.mobile body.m-lyrics #view-lyrics {
+  position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column;
+  padding-top: env(safe-area-inset-top);
+}
+html.mobile body.m-lyrics .m-lyr-head {
+  display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; padding: 8px 8px 4px; flex-shrink: 0;
+}
+.m-lyr-head > div { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.m-lyr-head b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.m-lyr-head span { font-size: 13px; color: rgba(255,255,255,.8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.m-lyr-close { width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; color: #fff; }
+.m-lyr-close svg { width: 30px; height: 30px; }
+html.mobile body.m-lyrics #lyrics-scroll { flex: 1; min-height: 0; }
+html.mobile .lyrics-inner { padding: 12px 24px 40vh; }
+html.mobile .lyric-line { font-size: 22px; line-height: 1.35; padding: 7px 0; color: rgba(255,255,255,.55); }
+html.mobile .lyric-line.past { color: rgba(255,255,255,.55); }
+html.mobile .lyric-line.cur { color: #fff; }
+html.mobile .no-lyrics { font-size: 22px; padding-top: 10vh; }
+html.mobile body.m-lyrics .m-lyr-foot { display: block; padding: 8px 24px calc(20px + env(safe-area-inset-bottom)); flex-shrink: 0; }
+/* En la letra sólo la barra de tiempo y el play (como Spotify) */
+.m-lyr-foot #btn-shuffle, .m-lyr-foot #btn-prev, .m-lyr-foot #btn-next, .m-lyr-foot #btn-repeat { display: none !important; }
+.m-lyr-foot .bar-controls { justify-content: center !important; }
+
+/* Tarjeta de la letra: líneas completas (sin "…") y el botón "Mostrar la letra" */
+html.mobile .np-lyrics-text { font-size: 20px; color: rgba(255,255,255,.75); }
+html.mobile .np-lyrics-text div { white-space: normal; overflow: visible; margin-bottom: 8px; }
+.m-show-lyrics { display: none; }
+html.mobile .m-show-lyrics {
+  display: inline-block; margin-top: 10px; height: 36px; padding: 0 18px; border-radius: 18px;
+  background: #fff; color: #000; font-size: 14px; font-weight: 700;
+}
+/* En Reproduciendo van todos los botones (la regla del mini reproductor los escondía) */
+html.mobile #rp-np #btn-shuffle, html.mobile #rp-np #btn-prev,
+html.mobile #rp-np #btn-next, html.mobile #rp-np #btn-repeat { display: flex; }
+/* Letra más legible, como Spotify */
+html.mobile .lyric-line, html.mobile .lyric-line.past { color: rgba(255,255,255,.78); }
+html.mobile .lyric-line.cur { color: #fff; }
+
+/* ── Páginas de playlist, álbum, género y artista como Spotify ── */
+.m-page-back { display: none; }
+html.mobile .m-page-back {
+  display: flex; position: absolute; top: 10px; left: 12px; z-index: 6; width: 40px; height: 40px;
+  border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; align-items: center; justify-content: center;
+}
+html.mobile .m-page-back svg { width: 24px; height: 24px; }
+html.mobile #view-collection { position: relative; }
+/* Carátula centrada arriba y el título abajo a la izquierda */
+html.mobile .col-hero {
+  flex-direction: column; align-items: stretch; gap: 14px; min-height: 0; padding: 56px 16px 4px;
+  background-image: linear-gradient(transparent 0%, var(--panel) 100%);
+}
+html.mobile .col-cover { width: min(62vw, 260px); height: min(62vw, 260px); align-self: center; border-radius: 4px; }
+html.mobile .col-type { display: none; }
+html.mobile .col-title, html.mobile .col-title.mid, html.mobile .col-title.long {
+  font-size: 24px; font-weight: 700; letter-spacing: -.3px; margin: 0; -webkit-line-clamp: 2;
+}
+html.mobile .col-meta { font-size: 13px; }
+/* Artista: la foto a todo lo ancho con el nombre encima */
+html.mobile .col-hero:has(.col-cover.round) { padding: 0; position: relative; gap: 0; }
+html.mobile .col-hero:has(.col-cover.round) .col-cover {
+  width: 100%; height: 330px; border-radius: 0; box-shadow: none;
+}
+html.mobile .col-hero:has(.col-cover.round) .col-info {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 16px 12px;
+  background: linear-gradient(transparent, rgba(0,0,0,.55));
+}
+html.mobile .col-hero:has(.col-cover.round) .col-title { font-size: 40px; font-weight: 800; text-shadow: 0 2px 12px rgba(0,0,0,.5); }
+/* Aleatorio y el play grande a la derecha */
+html.mobile .col-actions { justify-content: flex-end; gap: 18px; padding: 8px 16px 12px; }
+html.mobile .col-shuffle { order: 1; }
+html.mobile #col-play { order: 2; width: 56px; height: 56px; }
+/* Foto del artista: se desvanece abajo hacia el fondo en lugar de terminar en seco */
+html.mobile .col-cover.round { background: transparent !important; }
+/* Página de artista: la foto desde hasta arriba (detrás de la flecha) y sin buscador */
+html.mobile .col-hero:has(.col-cover.round) { padding-top: 0; }
+html.mobile #col-scroll:has(.col-cover.round) #col-search-wrap { display: none; }
+html.mobile .col-hero:has(.col-cover.round) .col-cover { height: 380px; }
+
+/* El nombre del artista abre su página sólo en Reproduciendo (en las listas confundía: al tocar
+   la canción a veces te mandaba al artista); y sin el subrayado que se quedaba pegado al tocar */
+html.mobile .link { text-decoration: none !important; }
+html.mobile .link[data-artist] { pointer-events: none; }
+html.mobile #rp-np .link[data-artist] { pointer-events: auto; }
+html.mobile .col-cover.round img { -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
+html.mobile .col-hero:has(.col-cover.round) .col-info { background: none; }
+html.mobile .col-hero:has(.col-cover.round) .col-meta { text-shadow: 0 1px 8px rgba(0,0,0,.7); }
+
+/* Al bajar: flecha a la izquierda, título y el play chico a la derecha (como Spotify) */
+html.mobile .col-sticky { padding: 0 12px 0 64px; gap: 10px; height: 60px; }
+html.mobile .col-sticky-title { flex: 1; min-width: 0; font-size: 17px; }
+html.mobile #col-sticky-play { order: 2; width: 40px; height: 40px; flex: none; }
+html.mobile .m-page-back { z-index: 7; }
+
+/* Lista de canciones: carátula, título y artista, y "⋮" a la derecha (sin número, álbum ni duración) */
+html.mobile .track-head { display: none !important; }
+html.mobile .tr { grid-template-columns: minmax(0, 1fr) 40px; gap: 8px; padding: 0 8px 0 16px; border-radius: 0; }
+html.mobile .tr-num, html.mobile .tr-album { display: none; }
+html.mobile .tr-end > * { display: none !important; }
+html.mobile .tr-end::after { content: '⋮'; font-size: 22px; color: var(--t2); width: 40px; text-align: center; }
+html.mobile .tr-thumb { width: 48px; height: 48px; }
+html.mobile .tr-title { font-size: 16px; }
+html.mobile .tr-artist { font-size: 13px; }
+html.mobile .tr.selected { background: transparent; }
+
+/* Menú de canción como hoja desde abajo */
+html.mobile body.m-sheet::after {
+  content: ''; position: fixed; inset: 0; z-index: 99; background: rgba(0,0,0,.6);
+}
+html.mobile .ctx-menu {
+  left: 0 !important; right: 0; top: auto !important; bottom: 0; max-width: none; min-width: 0;
+  border-radius: 12px 12px 0 0; padding: 8px 8px calc(16px + env(safe-area-inset-bottom)); background: #242424;
+}
+html.mobile .ctx-menu button { padding: 15px 14px; font-size: 16px; }
+.m-sheet-head { display: flex; align-items: center; gap: 12px; padding: 10px 14px 14px; border-bottom: 1px solid #3a3a3a; margin-bottom: 6px; }
+.m-sheet-cover { width: 48px; height: 48px; border-radius: 4px; overflow: hidden; background: #333; flex-shrink: 0; }
+.m-sheet-cover img { width: 100%; height: 100%; object-fit: cover; }
+.m-sheet-head div:last-child { display: flex; flex-direction: column; min-width: 0; }
+.m-sheet-head b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-sheet-head span { font-size: 13px; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Lo que no tiene el Spotify del celular */
+html.mobile #rp-np .np-genres, html.mobile #np-next-card, html.mobile #np-radio, html.mobile .lib-status { display: none !important; }
+/* Páginas: sin la barra de arriba (la flecha va sobre la carátula) y la lista pegada a la orilla */
+html.mobile body.m-sub .topbar { display: none; }
+html.mobile .col-body { padding: 0; }
+html.mobile #song-list { margin: 0; padding: 0; }
+html.mobile body.m-nosong .player-bar { display: none; }
+/* El play de las tarjetas aparece con el mouse: en el celular estaba invisible pero se podía tocar */
+html.mobile .card-play { display: none !important; }
+
+/* ── "⋮" de Reproduciendo y la línea de la letra que suena ── */
+.m-np-more { display: none; }
+html.mobile body.rp-np .m-np-more {
+  display: flex; width: 40px; height: 40px; align-items: center; justify-content: center; color: #fff; order: -1;
+}
+html.mobile body.rp-np .m-np-more svg { width: 24px; height: 24px; }
+html.mobile body.rp-np #rp-title { margin-right: 0; }
+.m-lyr-now { display: none; }
+html.mobile .m-lyr-now:not(:empty) {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: 15px; line-height: 1.3; font-weight: 700; color: #fff; margin: 2px 0 14px;
+}
+
+/* ── Fila de reproducción como Spotify ── */
+html.mobile body.m-queue .rightpanel { background: #121212; }
+html.mobile body.m-queue .rp-header { flex-direction: row; }
+html.mobile body.m-queue #rp-title { font-size: 22px; font-weight: 700; text-align: left; }
+html.mobile #rp-queue { padding: 0 16px 96px; }
+html.mobile #rp-queue .q-section { font-size: 14px; font-weight: 400; color: var(--t2); margin: 14px 0 6px; }
+html.mobile #rp-queue .mini-row { height: 64px; gap: 12px; padding: 4px 0; position: relative; touch-action: pan-y; }
+html.mobile #rp-queue .mini-thumb { width: 48px; height: 48px; border-radius: 2px; }
+html.mobile #rp-queue .mini-title { font-size: 16px; }
+html.mobile #rp-queue .mini-sub { font-size: 14px; }
+html.mobile #rp-queue .mini-row.now .mini-title { color: var(--accent); }
+.m-q-play, .m-q-handle { display: none; }
+html.mobile .m-q-play {
+  display: flex; margin-left: auto; width: 40px; height: 40px; border-radius: 50%; background: #fff; color: #000;
+  align-items: center; justify-content: center; flex-shrink: 0;
+}
+html.mobile .m-q-play svg { width: 20px; height: 20px; }
+html.mobile .m-q-handle {
+  display: flex; margin-left: auto; width: 44px; height: 44px; align-items: center; justify-content: center;
+  color: var(--t2); flex-shrink: 0; touch-action: none;
+}
+html.mobile .m-q-handle svg { width: 22px; height: 22px; }
+html.mobile .mini-row.m-dragging { background: #2a2a2a; z-index: 2; box-shadow: 0 6px 16px rgba(0,0,0,.5); }
+.m-q-bar { display: none; }
+html.mobile body.m-queue .m-q-bar {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 12px; position: absolute; left: 16px; right: 16px;
+  bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 5;
+}
+.m-q-bar button {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 8px; border-radius: 8px;
+  background: #2a2a2a; color: #fff; font-size: 13px;
+}
+.m-q-bar button svg { width: 24px; height: 24px; }
+.m-q-bar button.on { color: var(--accent); }
+
+/* Avisos cortos */
+.m-toast { display: none; }
+html.mobile .m-toast {
+  display: block; position: fixed; left: 50%; bottom: 140px; z-index: 200; transform: translate(-50%, 20px);
+  max-width: calc(100% - 48px); padding: 12px 18px; border-radius: 8px; background: #fff; color: #000;
+  font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+}
+html.mobile .m-toast.on { opacity: 1; transform: translate(-50%, 0); }
+/* Cualquier panel a pantalla completa (fila, DJ): sin la barra de arriba */
+html.mobile body:has(#right-panel:not([hidden])) .topbar { display: none; }
+
+/* Tarjeta de la letra: se mueve con la canción (marca la línea que suena) */
+html.mobile .np-lyrics { cursor: default; }
+html.mobile .np-lyrics-text { max-height: 230px; overflow: hidden; scroll-behavior: auto; }
+html.mobile .np-lyrics-text div { color: rgba(255,255,255,.6); transition: color .3s; }
+html.mobile .np-lyrics-text div.cur { color: #fff; }
+
+/* Acerca del artista (como Spotify) */
+.m-artist-card { display: none; }
+html.mobile .m-artist-card:not([hidden]) { display: block; border-radius: 8px; overflow: hidden; background: #2a2a2a; margin-bottom: 16px; }
+.m-artist-pic { position: relative; height: 220px; background: #333; }
+.m-artist-pic img { width: 100%; height: 100%; object-fit: cover; object-position: center 25%; }
+.m-artist-pic span { position: absolute; left: 16px; top: 14px; font-size: 15px; font-weight: 700; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+.m-artist-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 6px; }
+.m-artist-body b { font-size: 18px; }
+.m-artist-body span { font-size: 13px; color: var(--t2); }
+.m-artist-go {
+  align-self: flex-start; margin-top: 6px; height: 34px; padding: 0 16px; border-radius: 17px;
+  border: 1px solid #7c7c7c; color: #fff; font-size: 14px; font-weight: 700;
+}
+
+/* ── DJ Nat como el DJ de Spotify ── */
+/* Arriba "DJ" y la vibra; mientras habla, el orbe grande en lugar de la carátula */
+html.mobile body.m-djmode.rp-np #rp-title::before { content: 'DJ'; font-size: 13px; font-weight: 700; color: #fff; }
+html.mobile body.m-djmode.rp-np #rp-title { font-weight: 400; color: rgba(255,255,255,.8); }
+.m-dj-label { display: none; }
+html.mobile body.m-dj-talk #rp-np .np-text { display: none; }
+html.mobile body.m-dj-talk #rp-np .m-dj-label { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.m-dj-label b { font-size: 22px; }
+.m-dj-label span { font-size: 16px; color: rgba(255,255,255,.7); }
+html.mobile body.m-dj-talk #rp-np .np-cover, html.mobile body.m-dj-talk #rp-np .np-canvas,
+html.mobile body.m-dj-talk #rp-np .np-switch { visibility: hidden; }
+html.mobile body.m-dj-talk.rp-np .rightpanel { background: linear-gradient(#5a0a14, #2a070b 70%, var(--panel)); }
+html.mobile #rp-np .np-media .dj-orb {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center;
+}
+html.mobile #rp-np .np-media .dj-orb canvas { width: 92%; height: 92%; }
+html.mobile body.m-dj-talk #rp-np .m-lyr-now, html.mobile body.m-dj-talk #rp-np .np-row .like-btn { display: none !important; }
+
+/* Botón del DJ abajo a la derecha */
+.m-dj-btn { display: none; }
+html.mobile body.m-djmode .m-dj-btn {
+  display: flex; width: 44px; height: 44px; border-radius: 50%; align-items: center; justify-content: center;
+  background: rgba(255,255,255,.12);
+}
+html.mobile .m-dj-btn .mini-orb { width: 26px; height: 26px; opacity: 1; }
+html.mobile body.m-djmode .m-np-extra #btn-queue { margin-left: auto; margin-right: 12px; }
+
+/* Hoja "¿Qué te gustaría escuchar?" */
+.m-dj-sheet { display: none; }
+html.mobile .m-dj-sheet:not([hidden]) {
+  display: flex; flex-direction: column; position: fixed; inset: 0; z-index: 70;
+  background: linear-gradient(#8c1222, #4a0912 75%); padding: calc(10px + env(safe-area-inset-top)) 0 0;
+}
+.m-dj-now { display: flex; align-items: center; gap: 12px; padding: 4px 16px 14px; border-bottom: 2px solid rgba(255,255,255,.25); }
+.m-dj-now[hidden] { display: none; }
+.m-dj-now-cover { width: 48px; height: 48px; border-radius: 4px; overflow: hidden; background: rgba(0,0,0,.3); flex-shrink: 0; }
+.m-dj-now-cover img { width: 100%; height: 100%; object-fit: cover; }
+.m-dj-now-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.m-dj-now-text b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-dj-now-text span { font-size: 13px; color: rgba(255,255,255,.75); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-dj-now-play { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; color: #fff; }
+.m-dj-now-play svg { width: 26px; height: 26px; }
+.m-dj-sheet h2 { font-size: 26px; font-weight: 700; padding: 28px 16px 0; flex: 1; }
+.m-dj-chips { display: flex; gap: 10px; overflow-x: auto; padding: 0 16px 16px; scrollbar-width: none; }
+.m-dj-chips::-webkit-scrollbar { display: none; }
+.m-dj-chips button {
+  flex: 0 0 150px; min-height: 76px; padding: 12px; border-radius: 8px; text-align: left; font-size: 14px; line-height: 1.3;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.22); color: #fff;
+}
+.m-dj-chips .m-dj-chip-switch { flex-basis: 110px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-weight: 700; text-align: center; background: rgba(255,255,255,.16); }
+.m-dj-chips .mini-orb { width: 26px; height: 26px; opacity: 1; }
+.m-dj-ask {
+  display: flex; align-items: center; gap: 10px; margin: 0; padding: 14px 16px calc(18px + env(safe-area-inset-bottom));
+  background: rgba(0,0,0,.25); border-radius: 16px 16px 0 0;
+}
+.m-dj-ask input { flex: 1; min-width: 0; background: none; border: none; outline: none; color: #fff; font: inherit; font-size: 16px; height: 44px; }
+.m-dj-ask input::placeholder { color: rgba(255,255,255,.65); }
+.m-dj-mic { width: 44px; height: 44px; border-radius: 50%; background: #fff; color: #000; display: flex; align-items: center; justify-content: center; }
+.m-dj-mic svg { width: 24px; height: 24px; }
+
+/* Fila de abajo de los controles: letra a la izquierda; cola y el botón del DJ a la derecha
+   (siempre en ese orden, aunque se reacomoden al abrir Reproduciendo), con aire */
+html.mobile .m-np-extra { align-items: center; gap: 14px; margin: 18px 0 26px; }
+html.mobile .m-np-extra #btn-lyrics { order: 0; }
+html.mobile .m-np-extra #btn-queue { order: 1; margin-left: auto; margin-right: 0; }
+html.mobile .m-np-extra .m-dj-btn { order: 2; }
+/* Más aire entre título, barra de tiempo y botones */
+html.mobile #rp-np .np-row { margin: 18px 0 16px; }
+html.mobile .m-host .bar-center { gap: 20px; margin: 8px 0 4px; }
+html.mobile body.m-dj-talk #rp-np .np-row { margin-top: 18px; }
+.m-dj-mic.send { background: var(--accent); color: #fff; }
+/* El botón del DJ siempre está en Reproduciendo (con cualquier canción) */
+html.mobile body.rp-np .m-dj-btn { display: flex; width: 44px; height: 44px; border-radius: 50%; align-items: center; justify-content: center; background: rgba(255,255,255,.12); }
+
+/* Álbumes y playlists: un solo degradado del color de la portada que termina en el botón de
+   reproducir (--grad-end lo pone mobile-ui.js); de ahí para abajo, fondo negro */
+html.mobile .col-hero, html.mobile .col-body { background: transparent !important; }
+html.mobile #col-scroll {
+  background:
+    linear-gradient(var(--hero), color-mix(in srgb, var(--hero) 45%, var(--panel)) 55%, var(--panel))
+      top / 100% var(--grad-end, 560px) no-repeat local,
+    var(--panel);
+}
+
+/* Buscar en la playlist: arriba de la portada, como en Spotify */
+html.mobile #col-search-wrap { margin: 12px 16px 4px 64px; height: 38px; background: rgba(255,255,255,.14); color: #fff; }
+html.mobile #col-search-wrap input { width: 100%; font-size: 14px; }
+html.mobile #col-search-wrap input::placeholder { color: rgba(255,255,255,.75); }
+
+/* Mientras habla el DJ, la barra de abajo dice "DJ Nat" con su orbe (no la canción) */
+.m-bar-dj { display: none; }
+html.mobile body.m-dj-talk .bar-left > :not(.m-bar-dj) { display: none !important; }
+html.mobile body.m-dj-talk .m-bar-dj { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+html.mobile .m-bar-dj .mini-orb { width: 40px; height: 40px; flex: none; opacity: 1; }
+html.mobile .m-bar-dj-text { min-width: 0; }
+html.mobile .m-bar-dj-text b { display: block; font-size: 14px; color: #fff; }
+html.mobile .m-bar-dj-text span { display: block; font-size: 12.5px; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Botón flotante del DJ (pantallas principales) */
+.m-dj-fab { display: none; }
+html.mobile .m-dj-fab {
+  display: flex; position: absolute; right: 16px; bottom: 14px; z-index: 25; width: 58px; height: 58px;
+  border-radius: 50%; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 35% 30%, #3a1418, #120708); box-shadow: 0 6px 20px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.08);
+}
+html.mobile .m-dj-fab .mini-orb { width: 34px; height: 34px; opacity: 1; }
+/* No va encima de las páginas que se abren arriba (Reproduciendo, fila, letra) ni de Ajustes */
+html.mobile body.rp-np .m-dj-fab, html.mobile body.m-queue .m-dj-fab, html.mobile body.m-lyrics .m-dj-fab,
+html.mobile body:has(#right-panel:not([hidden])) .m-dj-fab { display: none; }
+/* Que la última fila de las listas no quede tapada por el botón */
+html.mobile .home-content, html.mobile #song-list, html.mobile .lib-list { padding-bottom: 80px; }
+
+/* ── Reproduciendo como Spotify: la primera pantalla llena el alto ── */
+html.mobile .m-np-top {
+  display: flex; flex-direction: column;
+  /* 64px menos que la pantalla: se asoma el título de la letra, como en Spotify */
+  min-height: calc(100dvh - 136px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+html.mobile .m-np-top .np-media { flex: none; margin-top: 10px; }
+html.mobile .m-np-gap { flex: 1; min-height: 16px; }
+html.mobile .m-np-top .np-row { margin: 0 0 14px !important; }
+/* Más grande: título, artista, barra y botones */
+html.mobile #rp-np .np-title, html.mobile .m-dj-label b { font-size: 25px; }
+html.mobile #rp-np .np-artist, html.mobile .m-dj-label span { font-size: 17px; }
+html.mobile .m-host .bar-center { gap: 18px; margin: 4px 0 0; }
+html.mobile .m-host .bar-seek .slider-track { height: 5px; }
+html.mobile .m-host .bar-seek > span { font-size: 13px; }
+html.mobile #rp-np .bar-controls .bar-btn { width: 56px; height: 56px; }
+html.mobile #rp-np .bar-controls .bar-btn svg { width: 32px; height: 32px; }
+html.mobile #rp-np .bar-play-btn { width: 78px !important; height: 78px !important; }
+html.mobile #rp-np .bar-play-btn svg { width: 34px !important; height: 34px !important; }
+html.mobile .m-np-top .m-np-extra { margin: 14px 0 18px; }
+html.mobile .m-np-extra .bar-btn svg { width: 26px; height: 26px; }
+/* Lo de abajo (letra, artista) ya fuera de la primera pantalla */
+html.mobile #rp-np .np-lyrics { margin-top: 8px; }
+
+/* ── Canvas como en Spotify: el video cubre toda la primera pantalla de Reproduciendo (detrás del
+   encabezado, el título y los botones), sin la carátula, y se oscurece abajo para que se lean ── */
+html.mobile #right-panel.canvas-mode .rp-header { background: linear-gradient(rgba(0,0,0,.45), transparent); }
+html.mobile #right-panel.canvas-mode #rp-np { padding-top: 68px; }   /* (el encabezado va encima del video) */
+html.mobile #right-panel.canvas-mode .m-np-top { position: relative; }
+html.mobile #right-panel.canvas-mode .m-np-top > :not(.np-media) { position: relative; z-index: 1; }
+html.mobile #right-panel.canvas-mode .np-media { position: static; box-shadow: none; }
+html.mobile #right-panel.canvas-mode .np-cover { visibility: hidden; }
+html.mobile #right-panel.canvas-mode .np-canvas {
+  position: absolute; top: -68px; left: -16px; right: -16px; bottom: 0; border-radius: 0; z-index: 0;
+}
+/* Recortado al centro y un poco ampliado: no se ven las franjas negras ni lo de YouTube */
+html.mobile .np-canvas iframe { height: 118%; }
+html.mobile .np-canvas::after {
+  background: linear-gradient(rgba(0,0,0,.4), rgba(0,0,0,.12) 18%, rgba(0,0,0,.12) 42%, rgba(0,0,0,.62) 66%, rgba(0,0,0,.9));
+}
+/* "Cambiar a carátula / video": chiquito, abajo a la derecha del video (arriba de la canción) */
+html.mobile #right-panel.canvas-mode #rp-np .np-switch {
+  position: relative; left: auto; bottom: auto; align-self: flex-end; z-index: 2; margin: 0 0 10px;
+  height: 30px; padding: 0 11px; font-size: 12px; background: rgba(0,0,0,.45);
+}
+html.mobile #right-panel.canvas-mode #rp-np .np-switch svg { width: 16px; height: 16px; }
+/* Carátula chiquita junto al título (sólo con video) */
+.m-np-thumb { display: none; }
+html.mobile #right-panel.canvas-mode .m-np-thumb { display: block; width: 52px; height: 52px; border-radius: 4px; object-fit: cover; flex: none; margin-right: 12px; }
+/* Con video: el video llena toda la pantalla y todo va pegado abajo; la tarjeta de la letra
+   queda fuera de la vista (se ve al deslizar) */
+html.mobile #right-panel.canvas-mode .m-np-top { min-height: calc(100dvh - 64px); padding-bottom: 20px; }
+/* Al tocar el video: sólo la letra, la canción y la barra, abajo (lo demás se quita, no sólo se
+   esconde: si no, seguía ocupando su lugar y la canción se quedaba a media pantalla) */
+html.mobile body.m-np-clean .bar-controls, html.mobile body.m-np-clean .m-np-extra,
+html.mobile body.m-np-clean #rp-np .np-switch { display: none !important; }
+html.mobile body.m-np-clean #np-like { visibility: hidden; }
+html.mobile #right-panel.canvas-mode .np-title, html.mobile #right-panel.canvas-mode .np-artist { text-shadow: 0 1px 8px rgba(0,0,0,.6); }
+/* Con video el espacio de la carátula no ocupa lugar (el video está detrás de todo); menos
+   mientras habla el DJ, que usa ese lugar para su orbe */
+html.mobile body:not(.m-dj-talk) #right-panel.canvas-mode .m-np-top .np-media { height: 0; aspect-ratio: auto; margin: 0; }
+html.mobile body.m-dj-talk #right-panel.canvas-mode .m-np-top { min-height: calc(100dvh - 136px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding-bottom: 0; }
+
+/* Siempre el video si hay (sin botón "Cambiar a carátula / video"): sin internet o si no carga,
+   se queda la carátula; para no gastar datos se apaga en Ajustes */
+html.mobile #np-switch { display: none !important; }
+
+/* ── Animaciones suaves y rápidas (como Spotify; antes todo aparecía de golpe) ── */
+@keyframes m-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes m-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes m-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes m-pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+/* Reproduciendo y la fila suben desde abajo */
+html.mobile #right-panel:not([hidden]) { animation: m-up .32s cubic-bezier(.2, .8, .2, 1); }
+/* Cambiar de pantalla (Inicio, Buscar, biblioteca, playlists, álbumes, letra): aparece suave */
+html.mobile .view:not([hidden]) { animation: m-in .24s cubic-bezier(.2, .8, .2, 1); }
+html.mobile .lib-list { animation: m-in .24s cubic-bezier(.2, .8, .2, 1); }
+/* Menú de canción y hoja del DJ: suben; el fondo oscuro aparece suave */
+html.mobile .ctx-menu:not([hidden]) { animation: m-up .26s cubic-bezier(.2, .8, .2, 1); }
+html.mobile body.m-sheet::after { animation: m-fade .2s ease-out; }
+html.mobile .m-dj-sheet:not([hidden]) { animation: m-up .3s cubic-bezier(.2, .8, .2, 1); }
+html.mobile .modal-back:not([hidden]) { animation: m-fade .2s ease-out; }
+html.mobile .modal-back:not([hidden]) .modal { animation: m-pop .24s cubic-bezier(.2, .8, .2, 1); }
+/* Al tocar: se encoge tantito y regresa (botones, tarjetas, filas) */
+html.mobile button, html.mobile .card, html.mobile .tile, html.mobile li.tr, html.mobile .lib-list li {
+  transition: transform .14s cubic-bezier(.2, .8, .2, 1), background-color .14s, opacity .14s;
+}
+html.mobile button:active, html.mobile .card:active, html.mobile .tile:active { transform: scale(.95); }
+html.mobile li.tr:active, html.mobile .lib-list li:active { background: rgba(255,255,255,.08); }
+/* La carátula y el video entran suave al cambiar de canción */
+html.mobile .np-cover img, html.mobile .bar-thumb img, html.mobile .tr-thumb img { animation: m-fade .3s ease-out; }
+
+/* ── Rendimiento (más fluido a 120 Hz) ──
+   El orbe del DJ (botón flotante, portada de DJ Nat, botón en Reproduciendo) se redibujaba en cada
+   cuadro aunque el DJ no estuviera sonando: ahora sólo se mueve con el DJ prendido */
+html.mobile body:not(.m-dj-on) .mini-orb i { animation: none; }
+/* Lo que está fuera de la pantalla no se dibuja hasta que te acercas (estantes de Inicio/Buscar y
+   las ~2000 filas de Tu biblioteca) */
+html.mobile .shelf { content-visibility: auto; contain-intrinsic-size: auto 300px; }
+html.mobile .lib-list li { content-visibility: auto; contain-intrinsic-size: auto 80px; }
+html.mobile .tile, html.mobile .card { contain: layout paint; }
+
+/* Tus estadísticas en el celular */
+html.mobile #view-stats, html.mobile #view-history { position: relative; }
+html.mobile .stats { padding: 64px 16px 110px; }
+html.mobile .st-title { font-size: 26px; }
+html.mobile .st-hero { grid-template-columns: 1fr 1fr; }
+html.mobile .st-hero > div:first-child { grid-column: 1 / -1; }
+html.mobile .st-two { grid-template-columns: 1fr; }
+html.mobile .stats-card { padding: 16px; }
+/* Barra fija arriba (con la flecha): al bajar, el texto pasa por debajo y no choca con la flecha */
+html.mobile #view-stats::before, html.mobile #view-history::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 60px; z-index: 5; background: var(--panel); }
+html.mobile #view-stats .m-page-back, html.mobile #view-history .m-page-back { z-index: 7; }
+
+html.mobile .col-chips { padding: 2px 16px 12px; }
+html.mobile .col-chips .chip { height: 36px; padding: 0 16px; font-size: 14px; }
+/* Abajo de todo (donde va el gesto de Android): negro como la app, no el gris de la pantalla de carga */
+html.mobile.m-ready { background: #000; }
+
+/* ── Horizontal (celular acostado) ── */
+@media (orientation: landscape) and (max-height: 540px) {
+  /* Reproduciendo: la carátula a la izquierda y la canción, barra y botones a la derecha */
+  html.mobile #right-panel:not(.canvas-mode) .m-np-top {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 32px; align-content: center;
+    min-height: calc(100dvh - 72px);
+  }
+  html.mobile #right-panel:not(.canvas-mode) .m-np-top .np-media {
+    grid-column: 1; grid-row: 1 / span 6; align-self: center; margin: 0; width: calc(100dvh - 96px);
+  }
+  html.mobile #right-panel:not(.canvas-mode) .m-np-top > :not(.np-media) { grid-column: 2; }
+  html.mobile #right-panel:not(.canvas-mode) .m-np-gap { display: none; }
+  /* Con video: todo abajo a la izquierda, sin tapar el video */
+  html.mobile #right-panel.canvas-mode .m-np-top > :not(.np-media) { max-width: 520px; }
+  /* Álbumes y playlists: la portada chica junto al título */
+  html.mobile .col-hero:not(:has(.col-cover.round)) { flex-direction: row; align-items: flex-end; gap: 18px; padding-top: 60px; }
+  html.mobile .col-hero:not(:has(.col-cover.round)) .col-cover { width: 150px; height: 150px; align-self: auto; flex: none; }
+  /* Artista: la foto menos alta */
+  html.mobile .col-hero:has(.col-cover.round) .col-cover { height: 240px; }
+  /* Inicio y biblioteca: más columnas */
+  html.mobile .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* ── Buscar como Spotify: chips + una sola lista ── */
+html.mobile #m-search { padding: 0 16px 8px; }
+html.mobile #m-search ~ .search-content .search-top,
+html.mobile #m-search ~ .search-content .shelf { display: none !important; }
+html.mobile .m-chips { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 12px; scrollbar-width: none; }
+html.mobile .m-chips::-webkit-scrollbar { display: none; }
+html.mobile .m-chips .chip { flex: none; padding: 7px 16px; border-radius: 999px; font-size: 14px; }
+html.mobile .m-sr-list { list-style: none; margin: 0; padding: 0; }
+html.mobile .m-sr { display: flex; align-items: center; gap: 12px; padding: 7px 0; min-height: 56px; }
+html.mobile .m-sr:active { opacity: .6; }
+html.mobile .m-sr-num { width: 18px; flex: none; text-align: center; color: var(--text-sub, #b3b3b3); font-size: 15px; }
+html.mobile .m-sr-img { width: 52px; height: 52px; flex: none; border-radius: 4px; overflow: hidden; background: #282828;
+  display: flex; align-items: center; justify-content: center; color: #7a7a7a; }
+html.mobile .m-sr-img.round { border-radius: 50%; }
+html.mobile .m-sr-img img { width: 100%; height: 100%; object-fit: cover; }
+html.mobile .m-sr-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+html.mobile .m-sr-txt b { font-weight: 500; font-size: 16px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.mobile .m-sr.playing .m-sr-txt b { color: #e8333c; }
+html.mobile .m-sr-txt span { font-size: 13.5px; color: #b3b3b3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.mobile .m-sr .dl-badge { width: 20px; height: 20px; margin: 0 6px; }
+html.mobile .m-sr .dl-badge svg { width: 15px; height: 15px; }
+html.mobile .m-sr-dl, html.mobile .m-sr-more { background: none; border: 0; color: #b3b3b3; padding: 8px; flex: none; display: flex; }
+html.mobile .m-sr-dl svg, html.mobile .m-sr-more svg { width: 22px; height: 22px; }
+html.mobile .m-sr-go { color: #b3b3b3; font-size: 26px; padding: 0 8px; }
+html.mobile .m-sr-msg { color: #b3b3b3; font-size: 14px; margin: 10px 0; }
+/* página del artista */
+html.mobile #m-artist, html.mobile #m-artist-after { padding: 0 16px; }
+html.mobile .m-sec { font-size: 21px; font-weight: 700; margin: 22px 0 10px; color: #fff; }
+html.mobile .m-more { background: none; border: 1px solid #727272; color: #fff; border-radius: 999px; padding: 7px 16px;
+  font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
+html.mobile .m-shelf { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
+html.mobile .m-shelf::-webkit-scrollbar { display: none; }
+html.mobile .m-shelf .card { flex: none; width: 140px; }
+html.mobile .m-about { display: flex; gap: 14px; align-items: center; background: #242424; border-radius: 10px; padding: 12px; }
+html.mobile .m-about-pic { width: 84px; height: 84px; flex: none; border-radius: 50%; overflow: hidden; background: #333; }
+html.mobile .m-about-pic img { width: 100%; height: 100%; object-fit: cover; }
+html.mobile .m-about-txt { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+html.mobile .m-about-txt b { font-size: 18px; color: #fff; }
+html.mobile .m-about-txt span { font-size: 13px; color: #b3b3b3; }
+html.mobile .m-fans { padding-bottom: 24px; }
+html.mobile .m-fan { flex: none; width: 120px; background: none; border: 0; color: #fff; display: flex; flex-direction: column;
+  align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; }
+html.mobile .m-fan .m-sr-img { width: 120px; height: 120px; }
+html.mobile .m-fan span { max-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.mobile #m-artist[hidden], html.mobile #m-artist-after[hidden] { display: none; }
+html.mobile #m-search ~ .search-content .empty-msg { display: none; }
+/* artista: sin filtros ni buscador; "Todas sus canciones": sólo la lista nueva */
+html.mobile .m-art #col-chips, html.mobile .m-art #col-search-wrap { display: none !important; }
+html.mobile .m-all #song-list, html.mobile .m-all #track-head, html.mobile .m-all #col-empty { display: none !important; }
+html.mobile .m-all #m-artist { padding-top: 8px; }
+
+/* ── Orbe del DJ sin redibujarse en cada cuadro ──
+   Animar la forma (border-radius) con mezcla de colores y sombra difuminada obligaba a pintarlo
+   completo 60 veces por segundo (la app perdía cuadros aun sin tocar nada). Ahora sólo gira y se
+   estira (transform), que la tarjeta gráfica mueve sin volver a pintar */
+html.mobile .mini-orb i {
+  mix-blend-mode: normal; opacity: .85; will-change: transform;
+  animation-name: mo-spin-m; animation-timing-function: linear; animation-iteration-count: infinite;
+  animation-duration: 7s; animation-direction: normal;
+}
+html.mobile .mini-orb i:nth-child(2) { animation-duration: 9s; animation-direction: reverse; }
+html.mobile .mini-orb i:nth-child(3) { animation-duration: 5s; }
+html.mobile .bar-dj.thinking .mini-orb i { animation-duration: 1.6s; }
+html.mobile .bar-dj.speaking .mini-orb i { animation-duration: 2.4s; }
+@keyframes mo-spin-m {
+  0%   { transform: rotate(0deg)   scale(1, 1); }
+  25%  { transform: rotate(90deg)  scale(1.07, .94); }
+  50%  { transform: rotate(180deg) scale(.95, 1.06); }
+  75%  { transform: rotate(270deg) scale(1.05, .96); }
+  100% { transform: rotate(360deg) scale(1, 1); }
+}
+/* la sombra difuminada del orbe, quieta (antes se recalculaba con cada cuadro del orbe) */
+html.mobile .tile-dj .mini-orb, html.mobile .bar-dj.live .mini-orb { filter: none; }
+html.mobile .tile-dj .mini-orb::before { content: ''; position: absolute; inset: -18%; border-radius: 50%;
+  background: radial-gradient(circle, rgba(232,51,60,.45), rgba(232,51,60,0) 70%); }

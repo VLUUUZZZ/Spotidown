@@ -823,3 +823,84 @@ body.is-playing .eq i { animation: eq .8s ease-in-out infinite alternate; }
 .dl-badge.prog { background: conic-gradient(#e8333c calc(var(--p, 0) * 1%), rgba(255,255,255,.22) 0);
   -webkit-mask: radial-gradient(circle, transparent 3.5px, #000 4px); mask: radial-gradient(circle, transparent 3.5px, #000 4px); }
 #search-net:empty { display: none; }
+
+/* ── Lo que venía de la versión de celular (desk-ui.js y la página de artista) ── */
+/* (en el celular estas clases las acomoda mobile/src/mobile.css) */
+.tb-browse {
+  width: 36px; height: 32px; padding-left: 8px; flex-shrink: 0; color: var(--t2); cursor: pointer;
+  border-left: 1px solid #4a4a4a; display: flex; align-items: center; justify-content: center; transition: color .15s;
+}
+.tb-browse:hover { color: var(--white); }
+
+.browse { padding: 24px; }
+.browse h1 { font-size: 28px; margin-bottom: 18px; }
+.browse-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
+.browse-card {
+  position: relative; height: 116px; border-radius: 8px; overflow: hidden; text-align: left; cursor: pointer;
+  padding: 14px; font-size: 19px; font-weight: 700; color: #fff; display: flex; align-items: flex-start; transition: filter .15s;
+}
+.browse-card:hover { filter: brightness(1.12); }
+.browse-card span { position: relative; z-index: 1; max-width: 72%; }
+.browse-card div {
+  position: absolute; right: -14px; bottom: -8px; width: 80px; height: 80px; border-radius: 4px; overflow: hidden;
+  transform: rotate(25deg); box-shadow: 0 4px 12px rgba(0,0,0,.4);
+}
+.browse-card div.ph { display: none; }
+.browse-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.toast {
+  position: fixed; left: 50%; bottom: 110px; z-index: 200; transform: translate(-50%, 16px);
+  max-width: min(560px, calc(100% - 48px)); padding: 12px 18px; border-radius: 8px; background: #fff; color: #000;
+  font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+}
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+.np-artist-card { border-radius: 8px; overflow: hidden; background: var(--elev); margin-bottom: 16px; }
+.np-artist-pic { position: relative; height: 200px; background: #333; color: #777; display: flex; align-items: center; justify-content: center; }
+.np-artist-pic img { width: 100%; height: 100%; object-fit: cover; object-position: center 25%; }
+.np-artist-pic span { position: absolute; left: 16px; top: 14px; font-size: 15px; font-weight: 700; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+.np-artist-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 6px; }
+.np-artist-body b { font-size: 17px; color: var(--white); align-self: flex-start; }
+.np-artist-body span { font-size: 13px; color: var(--t2); }
+
+.dj-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 2px 10px; flex-shrink: 0; max-height: 112px; overflow: hidden; }
+
+html:not(.mobile) #m-artist, html:not(.mobile) #m-artist-after { padding: 0 24px; }
+html:not(.mobile) #m-artist { padding-bottom: 12px; }
+html:not(.mobile) #m-artist-after { padding-bottom: 28px; }
+html:not(.mobile) .m-sec { font-size: 22px; font-weight: 700; margin: 24px 0 12px; color: var(--white); }
+html:not(.mobile) .m-sr-list { list-style: none; }
+html:not(.mobile) .m-sr { display: flex; align-items: center; gap: 12px; padding: 6px 12px; border-radius: 4px; cursor: pointer; }
+html:not(.mobile) .m-sr:hover { background: rgba(255,255,255,.1); }
+html:not(.mobile) .m-sr-num { width: 18px; flex: none; text-align: center; color: var(--t2); font-size: 15px; }
+html:not(.mobile) .m-sr-img {
+  width: 42px; height: 42px; flex: none; border-radius: 4px; overflow: hidden; background: #282828; color: var(--t2);
+  display: flex; align-items: center; justify-content: center;
+}
+html:not(.mobile) .m-sr-img.round { border-radius: 50%; }
+html:not(.mobile) .m-sr-img svg { width: 22px; height: 22px; }
+html:not(.mobile) .m-sr-img img { width: 100%; height: 100%; object-fit: cover; }
+html:not(.mobile) .m-sr-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+html:not(.mobile) .m-sr-txt b { font-weight: 500; font-size: 15px; color: var(--white); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html:not(.mobile) .m-sr.playing .m-sr-txt b { color: var(--accent); }
+html:not(.mobile) .m-sr-txt span { font-size: 13px; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html:not(.mobile) .m-sr .dl-badge { margin: 0 9px; }
+html:not(.mobile) .m-sr-dl, html:not(.mobile) .m-sr-more { color: var(--t2); width: 32px; height: 32px; flex: none; display: flex; align-items: center; justify-content: center; }
+html:not(.mobile) .m-sr-dl:hover, html:not(.mobile) .m-sr-more:hover { color: var(--white); }
+html:not(.mobile) .m-sr-dl svg, html:not(.mobile) .m-sr-more svg { width: 20px; height: 20px; }
+html:not(.mobile) .m-sr-msg { color: var(--t2); font-size: 14px; margin: 10px 0; }
+html:not(.mobile) .m-more { border: 1px solid #727272; color: var(--white); border-radius: 999px; padding: 7px 16px; margin-top: 10px; font-size: 13px; font-weight: 700; cursor: pointer; }
+html:not(.mobile) .m-more:hover { border-color: var(--white); }
+html:not(.mobile) .m-shelf { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+html:not(.mobile) .m-shelf .card { flex: none; width: 168px; }
+html:not(.mobile) .m-about { display: flex; gap: 18px; align-items: center; background: var(--elev); border-radius: 10px; padding: 16px; max-width: 520px; }
+html:not(.mobile) .m-about-pic { width: 96px; height: 96px; flex: none; border-radius: 50%; overflow: hidden; background: #333; }
+html:not(.mobile) .m-about-pic img { width: 100%; height: 100%; object-fit: cover; }
+html:not(.mobile) .m-about-txt { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+html:not(.mobile) .m-about-txt b { font-size: 18px; color: var(--white); }
+html:not(.mobile) .m-about-txt span { font-size: 13px; color: var(--t2); }
+html:not(.mobile) .m-fan { flex: none; width: 132px; color: var(--white); display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+html:not(.mobile) .m-fan .m-sr-img { width: 120px; height: 120px; }
+html:not(.mobile) .m-fan span { max-width: 124px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html:not(.mobile) #m-artist[hidden], html:not(.mobile) #m-artist-after[hidden] { display: none; }
+html:not(.mobile) .m-all #song-list, html:not(.mobile) .m-all #track-head, html:not(.mobile) .m-all #col-empty, html:not(.mobile) .m-all #col-chips { display: none !important; }

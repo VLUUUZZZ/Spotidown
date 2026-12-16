@@ -4,7 +4,10 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "movil:instalar": "npm --prefix mobile install",
+    "movil:www": "npm --prefix mobile run build",
+    "movil:apk": "npm --prefix mobile run apk"
   },
   "devDependencies": {
     "electron": "^33.0.0"
@@ -14,6 +17,7 @@
     "music-metadata": "^10.5.0",
     "onnxruntime-node": "^1.31.1",
     "onnxruntime-web": "^1.31.1",
-    "ws": "^8.22.1"
+    "ws": "^8.22.1",
+    "youtubei.js": "^18.3.0"
   }
 }
