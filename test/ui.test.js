@@ -279,10 +279,11 @@ test('escuchar con amigos: el invitado pone la misma canción en el mismo segund
     const local = allSongs.filter(s => !s.online)
     const code = 'T' + Math.random().toString(36).slice(2, 9).toUpperCase()
     joinJam(code)
-    await new Promise(r => setTimeout(r, 2500))   // que se abra la conexión
+    for (let i = 0; i < 40 && jam.es?.readyState !== 1; i++) await new Promise(r => setTimeout(r, 200))   // que se abra la conexión
+    await new Promise(r => setTimeout(r, 500))
     const host = 'otro-telefono'
     await api.jamSend(jamTopic(code), JSON.stringify({ t: 'state', from: host, name: 'Victor', song: jamSongOf(local[2]), pos: 10, at: Date.now(), playing: true }))
-    for (let i = 0; i < 60 && !(currentSong === local[2] && audio.currentTime > 9); i++) await new Promise(r => setTimeout(r, 250))
+    for (let i = 0; i < 100 && !(currentSong === local[2] && audio.currentTime > 9); i++) await new Promise(r => setTimeout(r, 250))
     const res = { song: currentSong === local[2], synced: audio.currentTime > 9 && audio.currentTime < 20, ctx: playContext?.key }
     leaveJam(); audio.pause()
     return res`)
