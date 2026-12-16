@@ -811,3 +811,5 @@ html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-side.switching
 }
 html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-side.switching .lyr-dj-vibe { animation: djbusca 1.1s ease-in-out infinite; }
 @keyframes djbusca { 50% { opacity: .45; } }
+/* La barra de la canción un poco despegada de la de abajo (Inicio, Buscar…), como Spotify */
+html.mobile .player-bar { margin-bottom: 8px; }

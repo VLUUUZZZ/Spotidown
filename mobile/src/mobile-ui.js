@@ -502,7 +502,8 @@ function setupDj() {
     body.classList.toggle('m-dj-on', !!d.on)   // (el orbe sólo se anima con el DJ prendido)
     const busy = !!d.on && (d.thinking || d.speaking) && $('audio').paused
     if (busy !== djBusy) { djBusy = busy; window.api.djBusy?.(busy) }
-    const t = d.on && (d.speaking || d.thinking)
+    // "Pensando" con la canción sonando es Nat preparando lo que sigue por detrás: la barra muestra la canción
+    const t = d.on && (d.speaking || (d.thinking && $('audio').paused))
     if (t !== talking) {
       talking = t
       body.classList.toggle('m-dj-talk', t)

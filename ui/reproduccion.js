@@ -96,6 +96,29 @@ function loadAndPlay(idx) {
   if (audioCtx.state === 'suspended') audioCtx.resume()
   netLoad++
   netRetry = null
+  // Cambio suave: si algo suena (y no es la mezcla automática), se baja en ~0.15 s antes de
+  // cortarla y la nueva entra subiendo (antes era un corte seco y la nueva arrancaba de golpe)
+  if (!audio.paused && !mixAuto && !audio.ended) {
+    const my = netLoad, g = gainNode.gain, now = audioCtx.currentTime
+    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.setTargetAtTime(0, now, 0.04)
+    fadeInNext = true
+    setTimeout(() => { if (my === netLoad && song === currentSong) startSong(song) }, 160)
+    return
+  }
+  startSong(song)
+}
+
+// Al empezar a sonar tras un cambio suave, el volumen sube poco a poco (respeta si Nat está hablando)
+let fadeInNext = false
+audio.addEventListener('playing', () => {
+  if (!fadeInNext) return
+  fadeInNext = false
+  const g = gainNode.gain, now = audioCtx.currentTime
+  g.cancelScheduledValues(now); g.setValueAtTime(0, now)
+  g.setTargetAtTime(musicLevel() * (dj.speaking ? 0.2 : 1), now, 0.12)
+})
+
+function startSong(song) {
   if (song.online) {
     // la anterior se calla ya: si no, seguía sonando (y contando, mezclándose o terminando) mientras
     // llegaba el enlace de la nueva
