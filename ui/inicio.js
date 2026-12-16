@@ -118,8 +118,10 @@ function buildHome() {
       open: () => navigate({ name: 'songs' }), play: () => playList(allSongs, null, SONGS_CTX) },
     ...(recents.length ? recents : allSongs).slice(0, 5).map(s => ({
       title: s.title, song: s,
-      // las de internet no tienen álbum entre tu música (se quedaba igual al tocarla): suena
-      open: () => s.online ? playInLibrary(s) : navigate({ name: 'album', key: albumKey(s) }),
+      // En el celular (sin botón de play) tocar una canción la pone; los álbumes, artistas y mezclas se
+      // abren. Las de internet tampoco tienen álbum entre tu música (se quedaba igual al tocarla)
+      open: () => s.online || document.documentElement.classList.contains('mobile')
+        ? playInLibrary(s) : navigate({ name: 'album', key: albumKey(s) }),
       play: () => playInLibrary(s),
     })),
   ]
