@@ -1057,3 +1057,19 @@ html:not(.mobile) .m-all #song-list, html:not(.mobile) .m-all #track-head, html:
 .wr-acts { display: flex; gap: 12px; margin-top: 22px; }
 .wr-btn { display: flex; align-items: center; gap: 8px; padding: 13px 24px; border-radius: 999px; background: #fff; color: #000; font-weight: 800; font-size: 16px; cursor: pointer; }
 .wr-btn.ghost { background: rgba(255,255,255,.15); color: #fff; }
+
+/* ── Compartir una canción ── */
+.share-ov { position: fixed; inset: 0; z-index: 400; background: #121212; color: #fff; display: flex; flex-direction: column;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.sh-top { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; padding: 8px; text-align: center; flex: none; }
+.sh-top b { font-size: 17px; }
+.sh-x { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #fff; }
+.sh-prev { flex: none; display: flex; justify-content: center; padding: 4px 0 12px; }
+.sh-card { height: min(46vh, 520px); aspect-ratio: 9 / 16; border-radius: 14px; overflow: hidden; background: rgba(255,255,255,.06); box-shadow: 0 16px 50px rgba(0,0,0,.5); }
+.sh-card canvas { width: 100%; height: 100%; display: block; }
+.sh-hint { text-align: center; font-size: 14px; color: rgba(255,255,255,.7); padding: 0 20px 8px; flex: none; }
+.sh-lines { flex: 1; min-height: 0; overflow-y: auto; padding: 0 20px; max-width: 640px; width: 100%; margin: 0 auto; }
+.sh-line { display: block; width: 100%; text-align: left; font-size: 18px; font-weight: 700; padding: 9px 12px; border-radius: 10px; color: rgba(255,255,255,.75); cursor: pointer; }
+.sh-line.on { background: #fff; color: #000; }
+.sh-acts { flex: none; display: flex; justify-content: center; padding: 12px 0 16px; }
+.share-ov:not(:has(.sh-lines)) .sh-card { height: min(70vh, 720px); }

@@ -172,6 +172,13 @@ function setupMobileUi() {
         $('rp-np').querySelector('.np-row').after(center)
         center.after(extra)
         extra.append($('btn-lyrics'), $('btn-queue'))
+        if (!extra.querySelector('.m-share')) {
+          const sh = document.createElement('button')
+          sh.className = 'bar-btn m-share'; sh.title = 'Compartir'
+          sh.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor">${window.SHARE_ICON || ''}</svg>`
+          sh.addEventListener('click', () => window.openShareSong?.(window.sd?.currentSong || null))
+          extra.insertBefore(sh, $('btn-queue'))
+        }
       }
     } else if (center.parentNode !== document.querySelector('.player-bar')) {
       document.querySelector('.bar-left').after(center)
@@ -888,6 +895,7 @@ export function goBack() {
   const body = document.body
   if (window.__closeDjSheet?.()) return true
   if (document.querySelector('.wrap-ov')) { window.closeWrap?.(); return true }
+  if (document.querySelector('.share-ov')) { window.closeShareSong?.(); return true }
   if (!$('ctx-menu').hidden) { window.closeMenu?.(); return true }
   if (!$('settings').hidden) { window.closeSettings?.(); return true }
   if (body.classList.contains('m-lyrics')) { document.querySelector('.m-lyr-close').click(); return true }

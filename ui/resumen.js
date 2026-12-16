@@ -1,6 +1,6 @@
 // Resumen de cada mes (tipo Wrapped, pero mensual): pantallas que se pasan solas o tocando, y al
 // final una tarjeta para compartir. Sale de las escuchas de las estadísticas (listens).
-const SHARE_ICON = '<path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11A2.99 2.99 0 1 0 15 5c0 .24.04.47.09.7L8.04 9.81a3 3 0 1 0 0 4.38l7.12 4.16c-.05.21-.08.43-.08.65A2.92 2.92 0 1 0 18 16.08z"/>'
+window.SHARE_ICON = '<path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11A2.99 2.99 0 1 0 15 5c0 .24.04.47.09.7L8.04 9.81a3 3 0 1 0 0 4.38l7.12 4.16c-.05.21-.08.43-.08.65A2.92 2.92 0 1 0 18 16.08z"/>'
 const CLOSE_ICON = '<path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>'
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
@@ -80,7 +80,7 @@ function wrapSlides(d) {
   if (d.topHour >= 0) slides.push({ c: 'c6', h: `<p class="wr-k">Así escuchas</p><h1 class="wr-mid">Fuiste más ${partOfDayName(d.topHour)}</h1>
     <p class="wr-p">Tu hora: ${hourText(d.topHour)}${d.topDay >= 0 ? ` · Tu día: los ${WEEKDAYS[d.topDay]}` : ''}</p>` })
   slides.push({ c: 'c7', last: true, h: `<p class="wr-k">Tu ${mes} en una tarjeta</p><div class="wr-card" id="wr-card"></div>
-    <div class="wr-acts"><button class="wr-btn" id="wr-share">${svg(SHARE_ICON, 20)}<span>Compartir</span></button><button class="wr-btn ghost" id="wr-again">Ver otra vez</button></div>` })
+    <div class="wr-acts"><button class="wr-btn" id="wr-share">${svg(window.SHARE_ICON, 20)}<span>Compartir</span></button><button class="wr-btn ghost" id="wr-again">Ver otra vez</button></div>` })
   return slides
 }
 
