@@ -281,6 +281,7 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, o
 
   return {
     search, albums, album, related, stream, download, lyrics, handle,
+    state: (id, quality) => cache.state(id + '-' + (quality === 'ahorro' ? 'ahorro' : 'normal')),
     catalog: () => readJson(CATALOG, { version: 1, songs: {} }),
     saveCatalog: cat => { if (cat?.songs) writeJson(CATALOG, cat) },
     // Lo que se guardó al descargar un archivo (null si no es de internet)

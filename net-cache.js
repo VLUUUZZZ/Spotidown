@@ -86,7 +86,8 @@ function createNetCache(dir, { retryMs = RETRY_MS, giveUpMs = GIVE_UP, chunk = C
         if (r && (r.status === 403 || r.status === 410)) {   // la dirección ya no sirve: una nueva
           const url = refreshed++ < 3 && e.refresh ? await e.refresh().catch(() => null) : null
           if (url) { e.url = url; continue }
-          throw new Error('http ' + r.status)
+          // YouTube ya no entrega más (en algunas redes sólo deja el primer pedazo): la canción se corta ahí
+          throw Object.assign(new Error('http ' + r.status), { cut: true })
         }
         // Se cayó la red (o cambió): se reintenta desde donde iba
         if (Date.now() - last > giveUpMs) throw new Error('sin datos')
@@ -94,6 +95,7 @@ function createNetCache(dir, { retryMs = RETRY_MS, giveUpMs = GIVE_UP, chunk = C
       }
     } catch (err) {
       e.failed = true
+      if (err.cut) e.cut = true
     } finally {
       e.running = false
       await out?.close().catch(() => {})
@@ -151,7 +153,9 @@ function createNetCache(dir, { retryMs = RETRY_MS, giveUpMs = GIVE_UP, chunk = C
   }
 
   const get = key => { const e = all.get(key); return e && !e.failed ? touch(key) : null }
-  return { open, get, respond, size: () => all.size }
+  // Cuánto lleva bajado y si YouTube la cortó (para pasar a la siguiente justo donde se acaba)
+  const state = key => { const e = all.get(key); return e ? { have: e.have, total: e.total, failed: e.failed, cut: !!e.cut } : null }
+  return { open, get, respond, state, size: () => all.size }
 }
 
 module.exports = { createNetCache, fetchRange }

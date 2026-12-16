@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('api', {
   netAlbum:         (id, title) => net('net-album', id, title),
   netRelated:       (id)      => net('net-related', id),
   netStream:        (id)      => net('net-stream', id, netQuality()),
+  netState:         (id)      => ipcRenderer.invoke('net-state', id, netQuality()),
   netDownload:      (s)       => net('net-download', { id: s.id, path: s.path, title: s.title, artist: s.artist, album: s.album, duration: s.duration, cover: s.cover }),
   netLyrics:        (s)       => net('net-lyrics', { path: s.path, title: s.title, artist: s.artist, duration: s.duration }),
   netCatalog:       ()        => ipcRenderer.invoke('net-catalog'),

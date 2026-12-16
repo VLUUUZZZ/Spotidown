@@ -16,16 +16,38 @@
   })
   document.querySelector('.tb-search').append(browseBtn)
 
-  // ── Avisos cortos abajo ("Se agregó a la fila…") ──
-  const toast = document.createElement('div')
-  toast.className = 'toast'
-  document.body.append(toast)
-  let toastTimer = 0
-  window.addEventListener('sd-notify', e => {
-    toast.textContent = e.detail
-    toast.classList.add('on')
-    clearTimeout(toastTimer)
-    toastTimer = setTimeout(() => toast.classList.remove('on'), Math.min(8000, Math.max(2500, String(e.detail).length * 60)))   // los largos duran más
+  // ── Avisos: tarjetas arriba a la derecha (ícono, título, detalle y una barrita de tiempo) ──
+  const notes = document.createElement('div')
+  notes.className = 'notes'
+  notes.setAttribute('aria-live', 'polite')
+  document.body.append(notes)
+  const NOTE_ICON = {
+    ok:   '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    err:  '<path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/>',
+    info: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  }
+  const line = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`
+  window.addEventListener('sd-note', e => {
+    const { title, body, type } = e.detail
+    const ms = type === 'err' ? 7000 : type === 'ok' ? 4500 : 3600
+    const n = document.createElement('div')
+    n.className = 'nt ' + (NOTE_ICON[type] ? type : 'info')
+    n.setAttribute('role', type === 'err' ? 'alert' : 'status')
+    n.innerHTML = `<span class="ni">${line(NOTE_ICON[type] || NOTE_ICON.info)}</span>` +
+      `<div class="nb"><b>${esc(title)}</b>${body ? `<p>${esc(body)}</p>` : ''}</div>` +
+      `<button class="nx" aria-label="Cerrar">${line('<path d="M6 6l12 12M18 6L6 18"/>')}</button><i class="nl"></i>`
+    notes.prepend(n)
+    while (notes.children.length > 4) notes.lastChild.remove()
+    const bar = n.querySelector('.nl')
+    bar.style.animationDuration = ms + 'ms'
+    requestAnimationFrame(() => n.classList.add('on'))
+    let left = ms, t0 = 0, tm = 0
+    const close = () => { clearTimeout(tm); n.classList.remove('on'); n.classList.add('off'); setTimeout(() => n.remove(), 260) }
+    const run = () => { t0 = Date.now(); tm = setTimeout(close, left); bar.style.animationPlayState = 'running' }
+    n.addEventListener('mouseenter', () => { clearTimeout(tm); left -= Date.now() - t0; bar.style.animationPlayState = 'paused' })
+    n.addEventListener('mouseleave', run)
+    n.querySelector('.nx').addEventListener('click', close)
+    run()
   })
 
   // ── "Acerca del artista" en Reproduciendo: foto, fans y cuántas canciones suyas tienes ──
@@ -105,15 +127,22 @@
     }
     const artists = getGroups().artistList.filter(a => a.name !== UNKNOWN_ARTIST).sort((a, b) => b.songs.length - a.songs.length)
     for (const a of artists.slice(0, 3)) out.splice(1 + out.length % 3, 0, `Algo como ${a.name}`)
-    return out.slice(0, 8)
+    // con poca música tuya también hay de dónde escoger (Nat lo busca en internet)
+    for (const t of GENERAL) if (out.length < 8 && !out.some(o => fold(o) === fold(t))) out.push(t)
+    return [SURPRISE, ...out.slice(0, 8)]
   }
+  const SURPRISE = 'Sorpréndeme'
+  const GENERAL = ['Corridos tumbados', 'Regional mexicano', 'Reggaetón', 'Cumbias pa bailar', 'Románticas',
+    'Pa la peda', 'Tranquilas pa relajarme', 'Rock en español']
   function fillChips() {
     if ($('rp-dj').hidden || $('right-panel').hidden) return
     chips.innerHTML = suggestions().map(t => `<button class="chip">${esc(t)}</button>`).join('')
   }
   chips.addEventListener('click', e => {
     const b = e.target.closest('button')
-    if (b) djAsk(b.textContent)
+    if (!b) return
+    if (b.textContent === SURPRISE) { if (!dj.thinking) dj.on ? djSwitch('Sorpréndeme') : djStart() }
+    else djAsk(b.textContent)
   })
   for (const id of ['rp-dj', 'right-panel']) new MutationObserver(fillChips).observe($(id), { attributes: true, attributeFilter: ['hidden'] })
 })()

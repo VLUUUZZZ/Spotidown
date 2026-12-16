@@ -1180,7 +1180,23 @@ function markSidebar() {
 }
 
 function setStatus(t) { $('lib-status').textContent = t }
-function notify(t) { setStatus(t); window.dispatchEvent(new CustomEvent('sd-notify', { detail: t })) }
+// Aviso: título corto, detalle opcional y tipo (ok, err, info). En escritorio sale como tarjeta
+// arriba a la derecha (desk-ui.js); el celular sigue recibiendo el texto de siempre (sd-notify)
+function notify(title, body = '', type = 'info') {
+  const t = body ? `${title}. ${body}` : title
+  setStatus(t)
+  window.dispatchEvent(new CustomEvent('sd-notify', { detail: t }))
+  window.dispatchEvent(new CustomEvent('sd-note', { detail: { title, body, type } }))
+}
+// Por qué falló algo de internet, dicho corto
+function netErrText(e) {
+  const m = String(e?.message || e || '')
+  if (netBotBlock(m)) return 'YouTube pide confirmar que no eres un bot'
+  if (/http 40[34]|http 410/.test(m)) return 'YouTube no dejó bajarla completa'
+  if (/tardó|timeout|aborted/i.test(m)) return 'Tardó demasiado en contestar'
+  if (/fetch failed|network|sin datos|ENOTFOUND|ECONN/i.test(m)) return 'Sin conexión a internet'
+  return 'Algo falló con YouTube'
+}
 
 // ── Home ──────────────────────────────────────────────────────────────────────
 function playButton(cls) {
@@ -2325,7 +2341,7 @@ function addToQueue(song) {
     filtered.splice(p, 0, song)
   }
   queued.add(song)
-  notify(`Se agregó a la fila: ${song.title}`)
+  notify('Agregada a la fila', song.title, 'ok')
   if (rightMode === 'queue') renderQueue()
   else if (rightMode === 'np') renderNpNext()
 }
@@ -2454,7 +2470,7 @@ if (api.onNetProgress) api.onNetProgress(({ id, pct }) => {
 async function netDownload(song, { quiet = false } = {}) {
   if (!song?.online || netDownloading.has(song.path)) return
   netDownloading.set(song.path, 0)
-  if (!quiet) notify(`Descargando ${song.title}…`)
+  if (!quiet) notify('Descargando…', song.title)
   try {
     const { path } = await api.netDownload(song)
     for (let i = 0; i < 10 && !songByPath.has(path); i++) { await scanLibrary(); if (!songByPath.has(path)) await new Promise(r => setTimeout(r, 1000)) }
@@ -2471,10 +2487,10 @@ async function netDownload(song, { quiet = false } = {}) {
     filtered = filtered.map(s => (s === song ? local : s))
     if (currentSong === song) { currentSong = local; updateNowPlaying(local) }   // sigue sonando el mismo audio
     netForget(song)
-    if (!quiet) notify(`Descargada: ${song.title}`)
+    if (!quiet) notify('Descargada', song.title, 'ok')
     return true
   } catch (e) {
-    if (!quiet) notify(netBotBlock(e) ? NET_BLOCK_MSG : `No se pudo descargar ${song.title}: ${e.message || e}`)
+    if (!quiet) notify('No se pudo descargar', `${song.title}: ${netErrText(e)}.`, 'err')
     if (netBotBlock(e)) throw e   // la descarga automática se detiene
   } finally {
     netDownloading.delete(song.path)
@@ -2501,7 +2517,7 @@ async function netAutoDownload() {
   finally {
     netAutoRunning = false
     if (failed) { clearTimeout(netAutoRetry); netAutoRetry = setTimeout(netAutoDownload, 120000) }   // otra vez en 2 min
-    if (done) notify(done === 1 ? 'Se descargó 1 canción que te gusta' : `Se descargaron ${done} canciones que te gustan`)
+    if (done) notify(done === 1 ? 'Se descargó 1 canción que te gusta' : `Se descargaron ${done} canciones que te gustan`, '', 'ok')
   }
 }
 setTimeout(netAutoDownload, 20000)   // al abrir la app (ya con la biblioteca cargada)
@@ -2676,20 +2692,57 @@ audio.addEventListener('playing', netPrefetchNext)
 // YouTube a veces bloquea la conexión ("confirma que no eres un bot"), por una VPN o porque desconfía de la red: no
 // sirve reintentar. Se avisa (una vez cada 2 min) y se sigue con la siguiente canción descargada
 const netBotBlock = e => /not a bot|LOGIN_REQUIRED|confirm (that )?you/i.test(String(e?.message || e || ''))
-const NET_BLOCK_MSG = 'YouTube está bloqueando tu conexión (pide confirmar que no eres un bot). Si tienes VPN, apágala o excluye a Spotidown; si no, vuelve a intentarlo más tarde.'
 let netBlockNoticeAt = 0
 function netBlocked(song) {
   netRetry = null
-  if (Date.now() - netBlockNoticeAt > 120000) { netBlockNoticeAt = Date.now(); notify(NET_BLOCK_MSG) }
   // la siguiente que no sea de internet (así no se salta una por una todas las de internet)
   const next = upcoming(200).find(i => !filtered[i]?.online)
+  if (Date.now() - netBlockNoticeAt > 120000) {
+    netBlockNoticeAt = Date.now()
+    notify('YouTube bloqueó tu conexión', next != null ? 'Pide confirmar que no eres un bot. Sigo con tus canciones descargadas.'
+      : 'Pide confirmar que no eres un bot. Intenta en un rato.', 'err')
+  }
   if (next != null) loadAndPlay(next)
   else { audio.pause(); if (song === currentSong) $('bar-song-artist').innerHTML = artistLinks(song.artist) }
 }
 
+// YouTube a veces sólo deja bajar el primer pedazo de la canción (~1 min). Se sabe a los pocos
+// segundos de empezar (la app baja la canción completa mientras suena): en vez de quedarse callada
+// donde se acaba, pasa a la siguiente justo ahí
+let netCut = null, netCutCheckAt = 0, netCutNoticeAt = 0
+async function netCutState(song) {
+  if (!api.netState || !song?.online) return null
+  const st = await api.netState(song.id).catch(() => null)
+  return st?.cut && st.total ? st : null
+}
+function netCutSkip(song) {
+  if (song !== currentSong) return
+  netCut = null
+  netRetry = null
+  if (Date.now() - netCutNoticeAt > 10 * 60000) {
+    netCutNoticeAt = Date.now()
+    notify('YouTube cortó la canción', 'Desde tu conexión sólo deja oír el principio. Sigo con la siguiente.', 'err')
+  }
+  nextSong()
+}
+audio.addEventListener('timeupdate', async () => {
+  const s = currentSong
+  if (!s?.online) return
+  if (netCut?.path === s.path) { if (audio.currentTime >= netCut.at) netCutSkip(s); return }
+  if (Date.now() - netCutCheckAt < 2000) return
+  netCutCheckAt = Date.now()
+  const st = await netCutState(s)
+  if (!st || s !== currentSong) return
+  const dur = isFinite(audio.duration) && audio.duration > 0 ? audio.duration : s.duration || 0
+  // donde se acaba lo bajado, un poco antes para no cortar a media palabra
+  if (dur) netCut = { path: s.path, at: Math.max(1, dur * st.have / st.total - 1.5) }
+})
+
 function netFailed(song, err) {
   if (song !== currentSong) return
   if (netBotBlock(err)) { netBlocked(song); return }
+  // ya se sabe que YouTube la cortó: reintentar no sirve
+  if (netCut?.path === song.path) { netCutSkip(song); return }
   netStreamCache.delete(song.id)   // el enlace guardado pudo caducar: el reintento pide uno nuevo
   // primera falla: se anota dónde iba y desde cuándo; luego reintentos cada 3 s
   if (!netRetry || netRetry.path !== song.path) netRetry = { path: song.path, at: audio.currentTime || 0, since: Date.now() }
@@ -2701,7 +2754,7 @@ function netFailed(song, err) {
     return
   }
   netRetry = null
-  notify(`No se pudo cargar de internet: ${song.title}`)
+  notify('No se pudo cargar', `${song.title}: ${netErrText(err || 'sin datos')}. Sigo con la siguiente.`, 'err')
   nextSong()   // si era la última: sigue el siguiente bloque de Nat o la radio
 }
 audio.addEventListener('error', () => { if (currentSong?.online && /^(https?|spotidown):/.test(audio.src)) netFailed(currentSong) })
@@ -2709,6 +2762,7 @@ audio.addEventListener('error', () => { if (currentSong?.online && /^(https?|spo
 audio.addEventListener('waiting', () => {
   clearTimeout(netStall)
   const s = currentSong
+  if (s?.online && netCut?.path === s.path && audio.currentTime >= netCut.at - 5) { netCutSkip(s); return }   // llegó al corte
   if (s?.online) netStall = setTimeout(() => { if (s === currentSong && !audio.paused && audio.readyState < 3) netFailed(s) }, 12000)
 })
 audio.addEventListener('playing', () => clearTimeout(netStall))
@@ -4035,7 +4089,28 @@ function startBlock(kind) {
 // Siguiente bloque: sigue con la misma vibra (hasta 2 bloques o hasta que se acaben sus
 // canciones) y luego pasa a rolas que suenan parecido a la última. Cambiar de género es
 // cosa de "Cambiar vibra".
-async function continueBlock() { return addDiscoveries(await continueBlockBase()) }
+async function continueBlock() { const b = await continueBlockBase(); return b ? addDiscoveries(b) : netMixBlock('next') }
+
+// Con poca música (no alcanza para una vibra de un solo género) Nat no se queda esperando: arma
+// "Tu mezcla" con lo que tienes y rolas parecidas de internet; sin nada tuyo, lo que suena ahorita
+async function netMixBlock(kind) {
+  const own = allSongs.filter(s => !dj.used.has(songKey(s)))
+  const top = [...allSongs].sort((a, b) => affinity(b) - affinity(a)).slice(0, 8)
+  const seeds = top.sort(() => Math.random() - 0.5).slice(0, 3)
+  let net = []
+  if (api.netRelated && seeds.length) {
+    const found = await Promise.all(seeds.map(s => withTimeout(netRelatedOf(s), 8000).catch(() => [])))
+    net = Online.dedupe(found.flat(), allSongs, songKey).filter(s => isSongLike(s) && !dj.used.has(songKey(s)))
+  }
+  if (own.length + net.length < 5 && api.netSearch) {
+    const q = seeds[0] ? splitArtists(seeds[0].artist)[0] || 'éxitos del momento' : 'éxitos del momento'
+    const res = await withTimeout(api.netSearch(q), 8000).catch(() => [])
+    net.push(...Online.dedupe(res, [...allSongs, ...net], songKey).filter(s => isSongLike(s) && !dj.used.has(songKey(s))))
+  }
+  const pool = [...own, ...net]
+  if (!pool.length) return null
+  return { kind, vibe: { key: 'mix', name: 'Tu mezcla', songs: pool }, songs: buildBlock(pool, 6) }
+}
 async function continueBlockBase() {
   const v = dj.vibe
   if (v?.songs && dj.sameVibe < 1) {
@@ -4064,7 +4139,6 @@ let userName    = load('userName', '')
 // La primera vez que lo inicias en cada sesión te saluda (hora, tu nombre); luego ya no
 let welcomed = false
 async function djStart() {
-  if (!allSongs.length) return
   const turn0 = djTurn   // si mientras arranca le pides algo, lo tuyo manda
   dj.recent = []
   dj.played = new Set()
@@ -4076,8 +4150,15 @@ async function djStart() {
   // Si el saludo completo no alcanzó a grabarse, suena al instante uno de los guardados y lo
   // demás (la hora y la playlist) se prepara en vivo mientras lo dice
   const greet = kind === 'welcome' && !ready ? await cachedGreeting() : null
-  const block = ready?.block || await addDiscoveries(startBlock(greet ? 'welcome2' : kind))
-  if (!block) { djSay('Todavía estoy conociendo tu música. Dame un ratito a que termine de clasificarla.'); return }
+  if (!ready && !greet) { dj.thinking = true; renderDjPanel() }   // se ve al instante que ya va
+  const first = startBlock(greet ? 'welcome2' : kind)
+  const block = ready?.block || (first ? await addDiscoveries(first) : await netMixBlock(greet ? 'welcome2' : kind))
+  if (!block) {
+    dj.thinking = false
+    djSay('No encontré música para arrancar. Revisa tu internet y dale otra vez.')
+    notify('DJ Nat no pudo arrancar', 'No hay canciones tuyas y no hubo respuesta de internet.', 'err')
+    return
+  }
   const g0 = block.vibe.key.split('+')[0]
   save('djStarts', [g0, ...load('djStarts', []).filter(k => k !== g0)].slice(0, 3))
   if (djTurn !== turn0) return
@@ -4475,7 +4556,8 @@ function djSwitch(from = 'botón de la app') {
     if (alt && alt.block.vibe.key !== dj.vibe?.key) { await djPlay(alt.block, { line: alt.line, file: alt.file }); return }
     // "¡Va, cambiamos!" suena mientras busca las de internet (máx. 2 s; antes eran 5 s callada)
     const ack = coverWith('switch')
-    const block = await addDiscoveries(newBlock('switch', dj.vibe ? [dj.vibe.key] : []), 2000)
+    const nb = newBlock('switch', dj.vibe ? [dj.vibe.key] : [])
+    const block = nb ? await addDiscoveries(nb, 2000) : await netMixBlock('switch')
     if (act !== djAction) return
     if (!block) { dj.thinking = false; renderDjPanel(); return }
     await djPlay(block, undefined, (await ack).after)
@@ -4694,12 +4776,17 @@ async function djAsk(text) {
     ])
     pool = [...pool, ...net.map(s => songByPath.get(s.path) || s), ...more]
   }
+  // Con poca música tuya, lo que pediste se busca en internet ("corridos tumbados", "pa la peda"…)
+  if (!wanted.length && pool.length < 5 && api.netSearch) {
+    const res = await withTimeout(api.netSearch(plan.title || text), 6000).catch(() => [])
+    pool = [...pool, ...Online.dedupe(res, pool, songKey).filter(isSongLike)]
+  }
   dj.thinking = false
   // Si aun así no encontró nada, algo con buena vibra de tu música (nunca "no encontré")
   if (!wanted.length && pool.length < 3) {
     const gg = getGenreGroups()
     const good = ['m-feliz', 'm-bailar', 'm-energia'].map(k => gg.map.get(k)).find(m => m?.songs.length >= 10)
-    pool = good ? good.songs : (pickVibe()?.songs || allSongs)
+    pool = good ? good.songs : (pickVibe()?.songs || (allSongs.length ? allSongs : (await netMixBlock('request'))?.vibe.songs || []))
     if (!plan.reply) plan.reply = '¡Va! Te armé algo con buena vibra de tu música.'
   }
   // "tipo Cachirula o Emi Blue": abre una rola de cada uno (de las que más escuchas) y luego parecidas
@@ -4757,8 +4844,8 @@ function renderDjPanel() {
   const ul = $('dj-log')
   ul.innerHTML = dj.log.map(m => `<li class="dj-msg ${m.who}">${esc(m.text)}</li>`).join('') ||
     `<li class="dj-empty">${dj.ai
-      ? 'Dale a Iniciar DJ, o escríbele lo que se te antoje: "corridos tristes", "algo pa la peda sin reggaetón", "algo como Kevin Kaarl"…'
-      : 'Dale a Iniciar DJ. Si conectas Gemini en ajustes, además entiende lo que le escribas y habla con voz natural.'}</li>`
+      ? 'Toca el círculo y arranco con la música. O elige una opción de abajo.'
+      : 'Toca el círculo y arranco con la música.'}</li>`
   ul.scrollTop = ul.scrollHeight
 }
 
@@ -4828,8 +4915,15 @@ function drawOrb(now) {
 function startOrb() { if (!orb.raf && orbVisible()) orb.raf = requestAnimationFrame(drawOrb) }
 
 $('dj-start').addEventListener('click', () => dj.on ? djStop() : djStart())
+// El círculo de Nat también la prende (y si ya está sonando, cambia de vibra)
+if (!MOBILE_UI) $('dj-orb').addEventListener('click', () => { if (dj.thinking) return; dj.on ? djSwitch('círculo') : djStart() })
 $('dj-switch').addEventListener('click', () => djSwitch())
-$('btn-dj').addEventListener('click', () => setRight('dj'))
+// El circulito de la barra abre a Nat y arranca la música de una vez
+$('btn-dj').addEventListener('click', () => {
+  if (MOBILE_UI || dj.on || dj.thinking) { setRight('dj'); return }
+  if (rightMode !== 'dj') setRight('dj')
+  djStart()
+})
 $('dj-ask').addEventListener('submit', e => {
   e.preventDefault()
   const t = $('dj-input').value
