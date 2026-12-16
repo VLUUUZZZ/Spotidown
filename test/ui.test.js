@@ -259,6 +259,21 @@ test('Oye Nat: órdenes de voz', { skip }, async () => {
   assert.deepEqual(r, { notMe: false, next: true, louder: true, paused: true, asked: 'pon algo para limpiar la casa' })
 })
 
+test('al ritmo de tu paso: detecta que caminas y le avisa a Nat una sola vez', { skip }, async () => {
+  const r = await page(`
+    let called = []; const orig = playAtPace; playAtPace = (spm, mode) => called.push([mode, spm])
+    Object.assign(STEP, { mode: 'quieto', cand: null, candN: 0, changedAt: 0 })
+    // picos de aceleración como pasos: 2 por segundo (120 por minuto)
+    const t0 = performance.now()
+    STEP.steps = []
+    for (let k = 0; k < 24; k++) STEP.steps.push(t0 - 12000 + k * 500 + 250)
+    stepCheck(); stepCheck(); const early = called.length
+    stepCheck(); stepCheck()
+    playAtPace = orig
+    return { early, called: called.map(c => c[0]), spm: called[0]?.[1] }`)
+  assert.deepEqual(r, { early: 0, called: ['caminando'], spm: 120 })
+})
+
 test('si fallan 3 canciones de internet seguidas avisa una vez y sigue con las descargadas', { skip }, async () => {
   const r = await page(`
     __notes.length = 0

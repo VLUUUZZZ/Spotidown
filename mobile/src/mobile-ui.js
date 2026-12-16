@@ -577,6 +577,7 @@ function setupDj() {
     if (!c) return
     if (c.dataset.switch) { closeSheet(); if (sd.dj.on) sd.djSwitch(); else sd.djStart(); return }
     if (c.dataset.hf) { closeSheet(); setHandsFree(!handsFree); return }
+    if (c.dataset.step) { closeSheet(); window.setStepMode?.(!document.body.classList.contains('m-stepmode')); return }
     if (c.dataset.ded) { closeSheet(); window.openDedicate?.(sd.currentSong); return }
     send(c.textContent)
   })
@@ -662,6 +663,7 @@ function setupDj() {
     sheet.querySelector('.m-dj-chips').innerHTML =
       `<button data-switch="1" class="m-dj-chip-switch"><span class="mini-orb"><i></i><i></i><i></i></span>${sd.dj.on ? 'Cambia la vibra' : 'Iniciar DJ'}</button>` +
       `<button data-hf="1" class="m-dj-chip-hf">${handsFree ? 'Apagar manos libres' : '🎙️ Manos libres («Oye Nat»)'}</button>` +
+      `<button data-step="1">${document.body.classList.contains('m-stepmode') ? 'Apagar ritmo de tu paso' : '🏃 Al ritmo de tu paso'}</button>` +
       (s ? '<button data-ded="1">💌 Dedicar esta canción</button>' : '') +
       suggestions().map(t => `<button>${esc(t)}</button>`).join('')
     input.value = ''
