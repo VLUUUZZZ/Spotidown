@@ -43,6 +43,20 @@ const iosPlugin = name => new Proxy({}, { get: (_, m) => (...a) => loadIos().the
 const Music = IOS ? iosPlugin('Music') : registerPlugin('Music', { web: () => window.__musicWeb })
 // Música de internet (InternetPlugin.java)
 const Internet = IOS ? iosPlugin('Internet') : registerPlugin('Internet')
+if (IOS) {
+  // Los mensajes de la app al registro del iPhone (se leen desde la compu con idevicesyslog)
+  const NativeLog = registerPlugin('NativeLog')
+  const show = x => x instanceof Error ? (x.stack || x.message) : typeof x === 'object' ? (() => { try { return JSON.stringify(x).slice(0, 400) } catch { return String(x) } })() : String(x)
+  for (const k of ['log', 'warn', 'error']) {
+    const orig = console[k].bind(console)
+    console[k] = (...a) => { orig(...a); NativeLog.log({ text: k + ': ' + a.map(show).join(' ').slice(0, 1500) }).catch(() => {}) }
+  }
+  window.addEventListener('error', e => console.error('error', e.message, e.filename, e.lineno))
+  window.addEventListener('unhandledrejection', e => console.error('promesa', e.reason))
+  // Audio como reproductor de música: con el motor de audio de la app el iPhone lo ponía como "ambiente"
+  // y se callaba con el botón de silencio
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback' } catch {}
+}
 // Lo de internet se deja listo a los pocos segundos de abrir (cuando la app ya se pintó)
 if (IOS) setTimeout(() => Internet.warm().catch(() => {}), 4000)
 let netLyricsCache = null
@@ -394,7 +408,9 @@ window.api = {
   // El enlace pasa por la app (MainActivity /_net_): directo de googlevideo el motor de audio lo dejaba mudo
   netStream: async id => {
     const r = await Internet.stream({ id, quality: localStorage.getItem('sd.netQuality')?.replace(/"/g, '') || 'normal' })
-    if (IOS) return r   // en el iPhone el reproductor va directo a googlevideo (con el PO token)
+    // en el iPhone por la propia app (NetProxy en AppDelegate.swift): directo a googlevideo el motor de
+    // audio la recibía en silencio (otro dominio)
+    if (IOS) return { ...r, url: 'spotidown://net?u=' + encodeURIComponent(r.url) }
     // con el id: la app la baja completa mientras suena (NetCache.java) y un cambio de red no la para
     return { ...r, url: location.origin + '/_net_?u=' + encodeURIComponent(r.url) + '&id=' + encodeURIComponent(id) }
   },
