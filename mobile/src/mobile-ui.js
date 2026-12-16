@@ -183,7 +183,10 @@ function setupMobileUi() {
   // La tarjeta de Nat arriba de la letra: tocarla (no sólo la esfera) cambia de estilo
   document.querySelector('#view-lyrics .lyr-side')?.addEventListener('click', e => {
     if (!body.classList.contains('m-dj-on') || $('view-lyrics').classList.contains('dj-talk') || e.target.closest('#lyr-orb')) return
-    if (!sd.dj.thinking) sd.djSwitch()
+    if (sd.dj.thinking) return
+    e.currentTarget.classList.add('switching')   // se ve al instante, antes de que Nat empiece a pensar
+    $('lyr-dj-vibe').textContent = 'Buscando otra vibra…'
+    sd.djSwitch()
   })
   const sync = () => {
     const inNp = !$('right-panel').hidden && !$('rp-np').hidden

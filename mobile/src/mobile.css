@@ -804,3 +804,10 @@ html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-side::after {
   background: #fff; border-radius: 999px; padding: 7px 14px;
 }
 html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-side:active { transform: scale(.98); }
+/* Tocaste "Cambiar": el botón pasa a "Buscando…" con puntitos que laten */
+html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-side.switching { pointer-events: none; }
+html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-side.switching::after {
+  content: 'Buscando…'; background: rgba(255,255,255,.18); color: #fff; animation: djbusca 1.1s ease-in-out infinite;
+}
+html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-side.switching .lyr-dj-vibe { animation: djbusca 1.1s ease-in-out infinite; }
+@keyframes djbusca { 50% { opacity: .45; } }
