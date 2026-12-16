@@ -41,7 +41,8 @@ async function audioFor(id, quality) {
       const info = await t.getBasicInfo(id, po ? { client, po_token: po } : { client })
       const formats = audioFormats(info)
       if (!formats.length) throw new Error([info.playability_status?.status, info.playability_status?.reason].filter(Boolean).join(': ') || 'sin audio')
-      const f = quality ? pick(formats, quality) : (pick(formats.filter(isM4a), 'normal') || pick(formats, 'normal'))
+      // M4A (AAC) primero: el reproductor del iPhone no toca bien el WebM/Opus que YouTube da en mejor calidad
+      const f = pick(formats.filter(isM4a), quality || 'normal') || pick(formats, quality || 'normal')
       goodClient = client
       return { f, url: withPot(f.url, pot) }
     } catch (e) {
