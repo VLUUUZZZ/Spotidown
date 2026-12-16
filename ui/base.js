@@ -130,8 +130,12 @@ function toFileUrl(p) {
 }
 const fileName = p => p.split(/[\\/]/).pop()
 
+// La duración que dice el archivo; en las de internet, si es mucho más que la real (YouTube la sabe), la
+// real: el iPhone mide al doble el audio HE-AAC y quedaban minutos de silencio al final
 function getDur() {
-  return isFinite(audio.duration) ? audio.duration : (currentSong?.duration || 0)
+  const real = currentSong?.online ? currentSong.duration || 0 : 0
+  if (!isFinite(audio.duration)) return currentSong?.duration || 0
+  return real && audio.duration > real * 1.3 ? real : audio.duration
 }
 
 function folderName(s) {

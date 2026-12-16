@@ -36,6 +36,7 @@ function setupMobileUi() {
     const g = h >= 6 && h < 12 ? 'Buenos días' : h >= 12 && h < 19 ? 'Buenas tardes' : 'Buenas noches'
     let n = ''
     try { n = JSON.parse(localStorage.getItem('sd.userName') || '""') } catch {}
+    n = String(n || '').trim().split(/\s+/)[0]   // sólo el nombre: con el completo se cortaba
     return n ? g + ', ' + n : g
   }
   const TITLES = { home: greet, search: 'Buscar', lib: 'Tu biblioteca' }
@@ -44,6 +45,9 @@ function setupMobileUi() {
   head.querySelector('.m-title').textContent = title(body.dataset.tab)
 
   // ── Buscar: "Explorar todo" con tarjetas de géneros y moods ──
+  const NET_CATS = [['Regional mexicano', '#e8115b'], ['Corridos', '#8d67ab'], ['Banda', '#1e3264'], ['Reggaetón', '#e13300'],
+    ['Pop en español', '#148a08'], ['Rock en español', '#ba5d07'], ['Cumbia', '#0d73ec'], ['Norteño', '#7358ff'],
+    ['Hip hop', '#bc5900'], ['Baladas', '#dc148c'], ['Salsa', '#27856a'], ['Electrónica', '#509bf5']]
   const browse = document.createElement('section')
   browse.className = 'm-browse'
   browse.hidden = true
@@ -56,9 +60,17 @@ function setupMobileUi() {
       const art = g.songs.find(s => s.cover)?.cover
       return `<button class="m-card" data-key="${esc(g.key)}" style="background:rgb(${g.color.join(',')})">
         <span>${esc(g.name)}</span>${art ? `<img src="${art}" alt="">` : ''}</button>`
-    }).join('') || '<p class="m-empty">Tus géneros aparecen aquí cuando se clasifique tu música.</p>'
+    }).join('') || NET_CATS.map(([name, color]) =>
+      // Sin música clasificada (p. ej. en el iPhone, sin canciones guardadas): categorías que se buscan en internet
+      `<button class="m-card m-card-net" data-q="${esc(name)}" style="background:${color}"><span>${esc(name)}</span></button>`).join('')
   }
   browse.addEventListener('click', e => {
+    const q = e.target.closest('.m-card-net')?.dataset.q
+    if (q) {
+      $('search').value = q
+      $('search').dispatchEvent(new Event('input', { bubbles: true }))
+      return
+    }
     const key = e.target.closest('.m-card')?.dataset.key
     if (!key) return
     browse.hidden = true
@@ -756,6 +768,49 @@ function setupAnimations() {
 // ── Gestos ──
 // Mini reproductor: deslizar a los lados cambia de canción. Reproduciendo: deslizar hacia abajo lo cierra.
 function setupGestures() {
+  // Regresar deslizando desde la orilla izquierda, como en cualquier app del iPhone (que no tiene botón
+  // de atrás como Android). La pantalla acompaña al dedo y, si lo soltaste lejos, regresa
+  {
+    const EDGE = 24, GO = 90
+    let ex = 0, ey = 0, edx = 0, edge = false, moved = null
+    const page = () => document.querySelector('.app-layout')
+    document.addEventListener('touchstart', e => {
+      const t = e.touches[0]
+      edge = e.touches.length === 1 && t.clientX <= EDGE && !e.target.closest('.slider-track, input, textarea, .m-dj-sheet')
+      if (!edge) return
+      ex = t.clientX; ey = t.clientY; edx = 0; moved = null
+    }, { passive: true })
+    document.addEventListener('touchmove', e => {
+      if (!edge) return
+      const t = e.touches[0], dx = t.clientX - ex, dy = t.clientY - ey
+      if (moved === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) moved = Math.abs(dx) > Math.abs(dy) * 1.5 && dx > 0
+      if (!moved) { edge = moved !== false; return }
+      edx = Math.max(0, dx)
+      const el = page(); if (el) el.style.transform = `translateX(${Math.min(edx, innerWidth) * 0.35}px)`
+    }, { passive: true })
+    document.addEventListener('touchend', () => {
+      if (!edge) return
+      edge = false
+      const el = page()
+      if (el) { el.style.transition = 'transform .18s'; el.style.transform = ''; setTimeout(() => { el.style.transition = '' }, 200) }
+      if (moved && edx > GO) goBack()
+    })
+  }
+
+  // iPhone sin música guardada: en Tu biblioteca, cómo poner la tuya (iOS no deja leer la app Música)
+  if (window.Capacitor?.getPlatform?.() === 'ios') {
+    const hint = document.createElement('p')
+    hint.className = 'm-lib-hint'
+    hint.innerHTML = 'Para escuchar tu propia música, ponla en la app <b>Archivos → En mi iPhone → Spotidown</b>. ' +
+      'Lo que descargas de internet también queda ahí y aparece aquí.'
+    $('lib-list').after(hint)
+    // eslint-disable-next-line no-undef
+    const sync = () => { hint.hidden = (typeof allSongs !== 'undefined' ? allSongs.length : 0) > 0 }
+    sync()
+    window.api?.onLibraryChanged?.(() => setTimeout(sync, 500))
+    document.querySelector('.m-nav').addEventListener('click', () => setTimeout(sync, 0))
+  }
+
   const body = document.body
   const bar = document.querySelector('.player-bar')
   let sx = 0, sy = 0, dx = 0, swiping = false, swiped = false

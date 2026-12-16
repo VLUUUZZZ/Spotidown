@@ -183,16 +183,28 @@ function rafLoop() {
 audio.addEventListener('loadedmetadata', () => {
   $('t-tot').textContent = fmtTime(getDur())
 })
-audio.addEventListener('ended', () => {
+function songEnded() {
   if (sleepTimer?.endOfSong) { sleepTimer = null; return }   // apagado automático
   if (mixer.busy) return   // la mezcla ya está pasando a la siguiente
   if (repeatMode !== 2) nextSong()
+  else { audio.currentTime = 0; audio.play().catch(() => {}) }
+}
+audio.addEventListener('ended', () => { if (!fakeEnd) songEnded() })
+// De internet con duración de más (ver getDur): al llegar a la real cuenta como terminada, en vez de
+// seguir en silencio hasta lo que dice el archivo
+let fakeEnd = null
+audio.addEventListener('timeupdate', () => {
+  const s = currentSong
+  if (!s?.online || fakeEnd === s || !isFinite(audio.duration)) return
+  const dur = getDur()
+  if (dur < audio.duration && audio.currentTime >= dur + 0.5) { fakeEnd = s; songEnded() }
 })
+audio.addEventListener('loadstart', () => { fakeEnd = null })
 // Últimos 15 segundos de la última canción del bloque: Nat ya va armando lo que sigue
 // (escribir y grabar la frase tarda de 3 a 8 s)
 audio.addEventListener('timeupdate', () => {
   if (!dj.on || playContext !== DJ_CTX || upcoming(1).length || repeatMode === 2) return
-  const left = audio.duration - audio.currentTime
+  const left = getDur() - audio.currentTime
   if (left > 0 && left <= 15) {
     dropOldPrep()
     if (staleNext(Date.now() + left * 1000)) dj.next = null   // se rehace con la hora buena

@@ -192,6 +192,19 @@ test('el circulito de DJ abre a Nat en medio', { skip }, async () => {
   await page(`dj.thinking = false; renderDjPanel(); return true`)
 })
 
+test('una de internet cuyo archivo dice durar de más pasa a la siguiente al llegar a su duración real', { skip }, async () => {
+  // El iPhone mide al doble el audio HE-AAC: sonaba la canción y luego minutos de silencio
+  await page(`
+    const local = allSongs.filter(s => !s.online)
+    playList(local, 0, SONGS_CTX)
+    await new Promise(r => audio.addEventListener('playing', r, { once: true }))
+    currentSong = { ...local[0], online: true, duration: 2 }   // el archivo dura 40 s; la canción "real", 2
+    return true`)
+  assert.equal(await page(`return fmtTime(getDur())`), '0:02')
+  await until(`return currentSong.title !== ${JSON.stringify('Prueba Uno')} && !currentSong.online`)
+  await page(`togglePlay(); return true`)
+})
+
 test('si fallan 3 canciones de internet seguidas avisa una vez y sigue con las descargadas', { skip }, async () => {
   const r = await page(`
     __notes.length = 0
