@@ -1,0 +1,49 @@
+# Arma la app de iPhone en una Mac de GitHub (sin Mac propia) y deja Spotidown.ipa sin firmar para
+# descargar en la pestaña Actions. Se firma e instala en el iPhone con Impactor (o iloader) y tu Apple ID.
+name: iPhone
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Dependencias
+        run: |
+          npm ci
+          npm --prefix mobile ci
+
+      - name: Armar la app y pasarla al proyecto de iOS
+        working-directory: mobile
+        run: |
+          node build.mjs
+          npx cap sync ios
+
+      - name: Compilar (sin firmar)
+        working-directory: mobile/ios/App
+        run: |
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Empacar Spotidown.ipa
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/Spotidown.ipa" Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Spotidown-iPhone
+          path: Spotidown.ipa
+          retention-days: 30
