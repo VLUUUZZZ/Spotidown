@@ -1105,3 +1105,12 @@ html.mobile body.m-lyrics .karaoke-btn { position: fixed; bottom: calc(env(safe-
 .lyr-tr-btn.on { background: #fff; color: #000; }
 .lyr-tr-btn.busy { opacity: .6; }
 html.mobile body.m-lyrics .lyr-tr-btn { position: fixed; bottom: calc(env(safe-area-inset-bottom) + 150px); left: 14px; }
+/* Dedicatorias */
+.ded-box { display: flex; flex-direction: column; gap: 10px; }
+.ded-song { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+.ded-song img { width: 52px; height: 52px; border-radius: 6px; object-fit: cover; }
+.ded-song div { display: flex; flex-direction: column; min-width: 0; }
+.ded-song b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ded-song span { font-size: 13px; color: rgba(255,255,255,.7); }
+.ded-msg { min-height: 76px; resize: none; font-family: inherit; padding-top: 10px; }
+.ded-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }

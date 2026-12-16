@@ -225,6 +225,22 @@ test('Nat aprende: lo que quitas rápido, lo que le pides y los estilos que camb
   assert.deepEqual(r, { skipped: true, asked: true, changed: true, more: true, forgiven: true })
 })
 
+test('dedicatoria: Nat la dice y pone la canción dedicada', { skip }, async () => {
+  const r = await page(`
+    const song = allSongs.filter(s => !s.online)[1]
+    openDedicate(song)
+    document.getElementById('ded-to').value = 'Evelyn'
+    document.getElementById('ded-from').value = 'Victor'
+    document.getElementById('ded-msg').value = 'Te quiero mucho'
+    document.getElementById('ded-go').click()
+    for (let i = 0; i < 80 && !(currentSong === song && dj.log.some(m => m.who === 'dj' && /Evelyn/.test(m.text))); i++) await new Promise(r => setTimeout(r, 250))
+    const said = dj.log.filter(m => m.who === 'dj').map(m => m.text).find(t => /Evelyn/.test(t)) || ''
+    const res = { playing: currentSong === song, to: /Evelyn/.test(said), from: /Victor/.test(said), overlay: !!document.querySelector('.ded-ov') }
+    djStop(); audio.pause()
+    return res`)
+  assert.deepEqual(r, { playing: true, to: true, from: true, overlay: false })
+})
+
 test('si fallan 3 canciones de internet seguidas avisa una vez y sigue con las descargadas', { skip }, async () => {
   const r = await page(`
     __notes.length = 0
