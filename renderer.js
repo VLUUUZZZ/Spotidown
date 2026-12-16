@@ -2718,6 +2718,8 @@ function updateNowPlaying(song) {
   $('bar-song-artist').innerHTML  = artistLinks(song.artist)
   $('np-title').textContent       = song.title
   $('np-artist').innerHTML        = artistLinks(song.artist)
+  $('lyr-title').textContent      = song.title
+  $('lyr-artist').innerHTML       = artistLinks(song.artist)
   document.title = song.artist ? `${song.title} • ${song.artist}` : song.title
   updateLikeButtons()
   updateMediaSession()
@@ -2857,7 +2859,7 @@ window.addEventListener('offline', () => { canvasState.song = null; canvasClear(
 window.addEventListener('online', updateCanvas)
 
 function setCover(src) {
-  for (const id of ['bar-cover', 'np-cover']) {
+  for (const id of ['bar-cover', 'np-cover', 'lyr-cover']) {
     const el = $(id)
     if (src) putImg(el, src)
     else { el.classList.add('ph'); el.innerHTML = svg(I.note) }
@@ -4921,7 +4923,9 @@ function syncLyrics(t, instant = false) {
   if (view.name !== 'lyrics' || idx < 0) return
   const el = lyricLines[idx].el
   const scroll = $('lyrics-scroll')
-  scroll.scrollTo({ top: el.offsetTop - scroll.clientHeight * 0.3, behavior: instant ? 'auto' : 'smooth' })
+  // en escritorio la línea que suena queda a media pantalla, junto a la carátula
+  const top = MOBILE_UI ? el.offsetTop - scroll.clientHeight * 0.3 : el.offsetTop - (scroll.clientHeight - el.offsetHeight) / 2
+  scroll.scrollTo({ top, behavior: instant ? 'auto' : 'smooth' })
 }
 
 // ── Spectrum ──────────────────────────────────────────────────────────────────
@@ -5278,13 +5282,15 @@ $('btn-np').addEventListener('click',      () => setRight('np'))
 $('btn-queue').addEventListener('click',   () => setRight('queue'))
 $('rp-close').addEventListener('click',    () => setRight(rightMode))
 $('np-open-queue').addEventListener('click', () => setRight('queue'))
-$('bar-cover').addEventListener('click',   () => setRight('np'))
+// La carátula abre la vista grande (carátula y letra en medio); otra vez, regresa
+$('bar-cover').addEventListener('click',   () => { if (view.name === 'lyrics') goBack(); else navigate({ name: 'lyrics' }) })
 $('bar-like').addEventListener('click',    () => toggleLike(currentSong))
 $('np-like').addEventListener('click',     () => toggleLike(currentSong))
 
 const openCurrentAlbum = () => { if (currentSong) navigate({ name: 'album', key: albumKey(currentSong) }) }
 $('bar-song-title').addEventListener('click', openCurrentAlbum)
 $('np-title').addEventListener('click',       openCurrentAlbum)
+$('lyr-title').addEventListener('click',      openCurrentAlbum)
 
 $('btn-lyrics').addEventListener('click', () => {
   if (view.name === 'lyrics') goBack()
@@ -5417,7 +5423,7 @@ vsList.addEventListener('contextmenu', e => {
   renderList()
   openSongMenu(viewSongs[selectedIdx], e.clientX, e.clientY)
 })
-for (const id of ['bar-cover', 'np-cover']) {
+for (const id of ['bar-cover', 'np-cover', 'lyr-cover']) {
   $(id).addEventListener('contextmenu', e => {
     if (!currentSong) return
     e.preventDefault()

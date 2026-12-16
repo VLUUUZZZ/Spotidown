@@ -81,6 +81,7 @@
     pre.src = toFileUrl(file)
   }
   new MutationObserver(() => swapHd($('np-cover'), currentSong)).observe($('np-cover'), { childList: true })
+  new MutationObserver(() => swapHd($('lyr-cover'), currentSong)).observe($('lyr-cover'), { childList: true })
   new MutationObserver(() => {
     if (col.classList.contains('round')) { artistPhoto(); return }
     if (col.classList.contains('mosaic')) return   // playlist: cuatro portadas chicas
