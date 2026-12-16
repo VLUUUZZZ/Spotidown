@@ -95,6 +95,7 @@ export const Music = {
       if (r.status !== 200 || !r.data) return {}
       return saveCover(path, new Blob([fromBase64(r.data)], { type: 'image/jpeg' }), opt)
     }
+    if (!/^file:/.test(path)) return {}   // de internet: no hay archivo (covers-hd.js la busca en internet)
     const pic = (await readTags(path))?.common.picture?.[0]
     return pic ? saveCover(path, pic, opt) : {}
   },

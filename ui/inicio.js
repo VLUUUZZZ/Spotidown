@@ -118,7 +118,8 @@ function buildHome() {
       open: () => navigate({ name: 'songs' }), play: () => playList(allSongs, null, SONGS_CTX) },
     ...(recents.length ? recents : allSongs).slice(0, 5).map(s => ({
       title: s.title, song: s,
-      open: () => navigate({ name: 'album', key: albumKey(s) }),
+      // las de internet no tienen álbum entre tu música (se quedaba igual al tocarla): suena
+      open: () => s.online ? playInLibrary(s) : navigate({ name: 'album', key: albumKey(s) }),
       play: () => playInLibrary(s),
     })),
   ]

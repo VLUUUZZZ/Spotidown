@@ -119,9 +119,13 @@ test('tocar una canción en el inicio pone esa, también si es de internet y no 
     tile.querySelector('.card-play').click()
     const was = currentSong?.title
     playList([allSongs.find(s => s.title === 'Prueba Uno')], 0, SONGS_CTX)   // ya no se intenta bajar
+    // En el celular el botón no se ve: tocar la tarjeta también la pone (no tiene álbum en tu música)
+    tile.click()
+    const tapped = currentSong?.title
+    playList([allSongs.find(s => s.title === 'Prueba Uno')], 0, SONGS_CTX)
     recentPaths = recentPaths.filter(p => p !== web.path)
-    return was`)
-  assert.equal(r, 'Una de Internet')
+    return was + ' | ' + tapped`)
+  assert.equal(r, 'Una de Internet | Una de Internet')
 })
 
 test('reproduce, pasa a la siguiente y pausa', { skip }, async () => {
