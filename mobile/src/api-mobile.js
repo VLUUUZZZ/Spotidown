@@ -299,16 +299,19 @@ const gemini = createGemini()
 
 // Voz de respaldo: la de Android (el WebView no trae speechSynthesis y Dalia necesita algo que
 // el celular no puede abrir). renderer.js usa speechSynthesis cuando no hay archivo de voz.
+// (con defineProperty: en el iPhone el navegador sí trae speechSynthesis y no deja reemplazarlo con "=";
+// Nat le pasaba la frase a la de WebKit, que no la aceptaba, y se quedaba "hablando" en silencio)
 if (Capacitor.isNativePlatform()) {
-  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; this.rate = 1; this.lang = 'es-MX' } }
-  window.speechSynthesis = {
+  const set = (k, v) => Object.defineProperty(window, k, { value: v, configurable: true, writable: true })
+  set('SpeechSynthesisUtterance', class { constructor(text) { this.text = text; this.rate = 1; this.lang = 'es-MX' } })
+  set('speechSynthesis', {
     getVoices: () => [],
     cancel: () => { TextToSpeech.stop().catch(() => {}) },
     speak: u => {
       TextToSpeech.speak({ text: u.text, lang: 'es-MX', rate: u.rate || 1, pitch: 1.05, category: 'playback' })
         .then(() => u.onend?.(), () => u.onerror?.())
     },
-  }
+  })
 }
 
 // En el celular los paneles tapan toda la pantalla: al abrir la app se empieza en Inicio

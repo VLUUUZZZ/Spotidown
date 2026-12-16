@@ -760,3 +760,47 @@ html.mobile .m-title { overflow: hidden; text-overflow: ellipsis; }
 html.mobile .m-card-net { min-height: 96px; align-items: flex-start; }
 html.mobile .m-lib-hint { margin: 18px 16px; padding: 14px 16px; border-radius: 10px; background: #1f1f1f; color: var(--t2, #b3b3b3); font-size: 13px; line-height: 1.45; }
 html.mobile .m-lib-hint b { color: #fff; font-weight: 600; }
+
+/* ── DJ Nat en la letra (celular) ──
+   Mientras habla: la esfera grande arriba, "DJ Nat" y el estilo, y lo que dice abajo como subtítulo.
+   Con la canción: una tarjetita con la esfera chica a un lado y la letra abajo (tocarla cambia de estilo).
+   Acostado: la esfera a un lado y el texto del otro. (En la compu la columna de la esfera no cabía en
+   pantallas angostas y se escondía: en el teléfono sólo se veía el texto, pegado a la orilla) */
+html.mobile body.m-lyrics #view-lyrics.dj-talk .lyr-stage,
+html.mobile body.m-lyrics.m-dj-on #view-lyrics .lyr-stage { flex-direction: column; align-items: stretch; gap: 0; padding: 0; min-height: 0; }
+html.mobile body.m-lyrics.m-dj-on #view-lyrics #lyrics-scroll { min-height: 0; }
+html.mobile body.m-lyrics #view-lyrics.dj-talk .lyr-side {
+  display: flex; flex-direction: column; align-items: center; width: 100%; padding: 3vh 24px 0; flex-shrink: 0;
+}
+html.mobile body.m-lyrics #view-lyrics.dj-talk .lyr-cover { display: none; }
+html.mobile body.m-lyrics #view-lyrics.dj-talk .lyr-orb { position: relative; width: min(62vw, 300px); }
+html.mobile body.m-lyrics #view-lyrics.dj-talk .lyr-dj-name { font-size: 24px; margin-top: 14px; text-align: center; }
+html.mobile body.m-lyrics #view-lyrics.dj-talk .lyr-dj-vibe { font-size: 15px; text-align: center; }
+html.mobile body.m-lyrics #view-lyrics.dj-talk .lyr-dj-text {
+  flex: 1; min-height: 0; align-self: stretch; align-items: flex-start; justify-content: center; text-align: center;
+  padding: 22px 28px 0; font-size: 25px; line-height: 1.32; overflow-y: auto;
+}
+html.mobile body.m-lyrics #view-lyrics.dj-talk .lyr-dj-text.wait { font-size: 20px; }
+/* Con la canción sonando y Nat prendido: tarjetita arriba */
+html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-side {
+  display: grid; grid-template-columns: 52px 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center;
+  width: auto; margin: 6px 20px 0; padding: 10px 14px 10px 10px; border-radius: 12px; background: rgba(0,0,0,.22); flex-shrink: 0;
+}
+html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-orb {
+  position: relative; width: 52px; grid-row: 1 / span 2; opacity: 1; transform: none; pointer-events: auto;
+}
+html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) :is(.lyr-cover, .lyr-title, .lyr-artist, .lyr-edit) { display: none; }
+html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-dj-name { display: block; font-size: 15px; font-weight: 800; color: #fff; align-self: end; }
+html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-dj-vibe { display: block; font-size: 13px; color: rgba(255,255,255,.75); align-self: start; min-height: 1.2em; }
+@media (orientation: landscape) {
+  html.mobile body.m-lyrics #view-lyrics.dj-talk .lyr-stage { flex-direction: row; align-items: center; }
+  html.mobile body.m-lyrics #view-lyrics.dj-talk .lyr-side { width: 40%; padding: 0 0 0 24px; }
+  html.mobile body.m-lyrics #view-lyrics.dj-talk .lyr-orb { width: min(30vw, 46vh); }
+  html.mobile body.m-lyrics #view-lyrics.dj-talk .lyr-dj-text { align-items: center; text-align: left; padding: 0 28px; }
+}
+html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-side { grid-template-columns: 52px 1fr auto; cursor: pointer; }
+html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-side::after {
+  content: 'Cambiar'; grid-column: 3; grid-row: 1 / span 2; font-size: 13px; font-weight: 700; color: #000;
+  background: #fff; border-radius: 999px; padding: 7px 14px;
+}
+html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-side:active { transform: scale(.98); }

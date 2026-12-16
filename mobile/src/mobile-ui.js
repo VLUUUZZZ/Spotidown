@@ -180,11 +180,17 @@ function setupMobileUi() {
     }
   }
   $('rp-np').classList.add('m-host')
+  // La tarjeta de Nat arriba de la letra: tocarla (no sólo la esfera) cambia de estilo
+  document.querySelector('#view-lyrics .lyr-side')?.addEventListener('click', e => {
+    if (!body.classList.contains('m-dj-on') || $('view-lyrics').classList.contains('dj-talk') || e.target.closest('#lyr-orb')) return
+    if (!sd.dj.thinking) sd.djSwitch()
+  })
   const sync = () => {
     const inNp = !$('right-panel').hidden && !$('rp-np').hidden
     const inLyr = !lyr.hidden
     body.classList.toggle('rp-np', inNp)
     body.classList.toggle('m-lyrics', inLyr)
+    if (inLyr) window.syncDjStage?.()   // la esfera de Nat arriba de la letra (si está prendido)
     // En las páginas (playlist, álbum, artista…) arriba sólo va la flecha, como Spotify
     body.classList.toggle('m-sub', !$('view-collection').hidden || !$('view-stats').hidden || !$('view-history').hidden)
     const inQueue = !$('right-panel').hidden && !$('rp-queue').hidden

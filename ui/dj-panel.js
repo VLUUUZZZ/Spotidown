@@ -285,7 +285,11 @@ function syncDjStage() {
     }
     $('lyr-dj-vibe').textContent = dj.on && dj.vibe ? dj.vibe.name : 'Tu DJ personal'
     startOrb()
-  } else if (was) {
+  } else if (dj.on && document.documentElement.classList.contains('mobile')) {
+    $('lyr-dj-vibe').textContent = dj.vibe ? dj.vibe.name : 'Tu DJ personal'
+    startOrb()
+  }
+  if (!talk && was) {
     const c = $('lyr-cover')
     c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop')
   }
@@ -331,7 +335,9 @@ function voiceLevel() {
 }
 // El orbe se ve en el panel del DJ, y en el celular también grande en Reproduciendo mientras Nat habla
 // En la compu también en grande en la vista de la letra, mientras Nat habla
-const centerOrb = () => view.name === 'lyrics' && $('view-lyrics').classList.contains('dj-talk')
+// (en el celular la esfera también se ve, chica, arriba de la letra mientras Nat está prendido)
+const centerOrb = () => view.name === 'lyrics' && ($('view-lyrics').classList.contains('dj-talk') ||
+  (dj.on && document.documentElement.classList.contains('mobile')))
 const orbCanvases = () => [rightMode === 'dj' || document.body.classList.contains('m-dj-talk') ? orb.cvs[0] : null, centerOrb() ? orb.cvs[1] : null].filter(Boolean)
 const orbVisible = () => orbCanvases().length > 0
 function drawOrb(now) {
