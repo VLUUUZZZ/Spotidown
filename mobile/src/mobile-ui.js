@@ -182,9 +182,12 @@ function setupMobileUi() {
   $('rp-np').classList.add('m-host')
   // La tarjeta de Nat arriba de la letra: tocarla (no sólo la esfera) cambia de estilo
   document.querySelector('#view-lyrics .lyr-side')?.addEventListener('click', e => {
-    if (!body.classList.contains('m-dj-on') || $('view-lyrics').classList.contains('dj-talk') || e.target.closest('#lyr-orb')) return
-    if (sd.dj.thinking) return
-    e.currentTarget.classList.add('switching')   // se ve al instante, antes de que Nat empiece a pensar
+    if (!body.classList.contains('m-dj-on') || $('view-lyrics').classList.contains('dj-talk')) return
+    // (Nat "pensando" con la canción sonando sólo prepara lo que sigue: cambiar lo interrumpe)
+    const side = e.currentTarget
+    if (side.classList.contains('switching') || (sd.dj.thinking && $('audio').paused)) return
+    side.classList.add('switching')
+    setTimeout(() => side.classList.remove('switching'), 20000)   // por si no encontró nada   // se ve al instante, antes de que Nat empiece a pensar
     $('lyr-dj-vibe').textContent = 'Buscando otra vibra…'
     sd.djSwitch()
   })

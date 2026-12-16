@@ -286,19 +286,20 @@ function syncDjStage() {
     $('lyr-dj-vibe').textContent = dj.on && dj.vibe ? dj.vibe.name : 'Tu DJ personal'
     startOrb()
   } else if (dj.on && document.documentElement.classList.contains('mobile')) {
-    // Al tocar "Cambiar": el botón dice "Buscando…" hasta que Nat empieza a hablar
-    $('lyr-orb').parentElement.classList.toggle('switching', dj.thinking)
-    $('lyr-dj-vibe').textContent = dj.thinking ? 'Buscando otra vibra…' : dj.vibe ? dj.vibe.name : 'Tu DJ personal'
+    // Al tocar "Cambiar" el botón dice "Buscando…" hasta que Nat empieza a hablar (mobile-ui.js)
+    const side = $('lyr-orb').parentElement
+    if (side.classList.contains('switching') && !dj.thinking) side.classList.remove('switching')
+    $('lyr-dj-vibe').textContent = side.classList.contains('switching') ? 'Buscando otra vibra…' : dj.vibe ? dj.vibe.name : 'Tu DJ personal'
     startOrb()
   }
-  if (talk || !dj.thinking) $('lyr-orb').parentElement.classList.remove('switching')
+  if (talk) $('lyr-orb').parentElement.classList.remove('switching')
   if (!talk && was) {
     const c = $('lyr-cover')
     c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop')
   }
 }
 $('lyr-cover').addEventListener('animationend', e => e.currentTarget.classList.remove('pop'))
-$('lyr-orb').addEventListener('click', () => { if (!dj.thinking) dj.on ? djSwitch('círculo') : djStart() })
+$('lyr-orb').addEventListener('click', () => { if (!(dj.thinking && audio.paused)) dj.on ? djSwitch('círculo') : djStart() })
 
 function renderDjPanel() {
   queueMicrotask(syncMiniOrb)

@@ -787,7 +787,7 @@ html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-side {
   width: auto; margin: 6px 20px 0; padding: 10px 14px 10px 10px; border-radius: 12px; background: rgba(0,0,0,.22); flex-shrink: 0;
 }
 html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-orb {
-  position: relative; width: 52px; grid-row: 1 / span 2; opacity: 1; transform: none; pointer-events: auto;
+  position: relative; width: 52px; grid-row: 1 / span 2; opacity: 1; transform: none; pointer-events: none;
 }
 html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) :is(.lyr-cover, .lyr-title, .lyr-artist, .lyr-edit) { display: none; }
 html.mobile body.m-lyrics.m-dj-on #view-lyrics:not(.dj-talk) .lyr-dj-name { display: block; font-size: 15px; font-weight: 800; color: #fff; align-self: end; }

@@ -37,7 +37,21 @@ class SpotidownViewController: CAPBridgeViewController {
         config.setURLSchemeHandler(NetProxy(), forURLScheme: "spotidown")
         // la música empieza sola al tocar una canción (sin esperar otro toque)
         config.mediaTypesRequiringUserActionForPlayback = []
+        enableWebFeature("MediaSessionEnabled", in: config.preferences)
         return config
+    }
+
+    /// Prende una función de WebKit que viene apagada en las apps. MediaSession: con ella la pantalla
+    /// de bloqueo pone anterior/siguiente canción (sin ella sólo salen los botones de ±10 segundos)
+    private func enableWebFeature(_ key: String, in prefs: WKPreferences) {
+        let list = NSSelectorFromString("_features"), set = NSSelectorFromString("_setEnabled:forFeature:")
+        guard let cls = WKPreferences.self as AnyObject as? NSObject, cls.responds(to: list),
+              prefs.responds(to: set),
+              let feats = cls.perform(list)?.takeUnretainedValue() as? [NSObject],
+              let feat = feats.first(where: { ($0.value(forKey: "key") as? String) == key }),
+              let m = class_getInstanceMethod(WKPreferences.self, set) else { return }
+        typealias SetFn = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
+        unsafeBitCast(method_getImplementation(m), to: SetFn.self)(prefs, set, true, feat)
     }
 }
 
