@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, shell, nativeImage, utilityProcess, session, webFrameMain, protocol } = require('electron')
+const os = require('os')
 const path = require('path')
 const fs   = require('fs')
 const createLastfm = require('./lastfm')
@@ -8,8 +9,16 @@ const createMusicInfo = require('./musicinfo')
 const createInternet = require('./internet')
 const createArtistInfo = require('./artist-info')
 const createCoversHd = require('./covers-hd')
-const { Worker } = require('worker_threads')
+const { fork } = require('child_process')
 const { buildLrc } = require('./lyrics-gen')
+
+// Pruebas de la interfaz (test/ui.test.js): datos y música en carpetas aparte, ventana escondida y sin
+// sonido, para no tocar tu biblioteca ni lo que tienes guardado
+const TEST = !!process.env.SPOTIDOWN_TEST
+// Tus datos siempre en ~/.config/music-player: instalada (.deb) se llamaría "Spotidown" y no los encontraría
+app.setPath('userData', process.env.SPOTIDOWN_DATA || path.join(app.getPath('appData'), 'music-player'))
+if (process.env.SPOTIDOWN_MUSIC) app.setPath('music', process.env.SPOTIDOWN_MUSIC)
+if (TEST) app.commandLine.appendSwitch('mute-audio')
 
 const MUSIC_DIR = app.getPath('music')
 const CACHE_PATH = path.join(app.getPath('userData'), 'music-cache.json')
@@ -40,10 +49,12 @@ function createWindow() {
     frame: false,
     title: 'Spotidown',
     backgroundColor: '#000000',
+    show: !TEST,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      backgroundThrottling: !TEST,   // escondida, sin esto los relojes de la página van lentos
     }
   })
   win.loadFile('index.html')
@@ -84,7 +95,10 @@ app.on('window-all-closed', () => app.quit())
 app.on('before-quit', () => { lastfm.flush(); musicinfo.flush(); artistInfo.flush(); saveAudio(); saveMix() })
 
 // ── Acceso directo en escritorio ──────────────────────────────────────────────
+// Acceso directo en el escritorio: sólo existe en Windows (.lnk). En Linux el lanzador lo pone el
+// instalador (.deb) y antes tronaba en cada arranque
 function createShortcut() {
+  if (process.platform !== 'win32') return
   try {
     const desktop  = app.getPath('desktop')
     const shortcut = path.join(desktop, 'Music Player.lnk')
@@ -374,8 +388,14 @@ let lyricsGenFor = null
 ipcMain.handle('lyrics-generate', wrap(async (songPath, pcm, plain) => {
   if (lyricsGenFor) throw new Error('ya se está generando la letra de otra canción')
   if (!(pcm instanceof Float32Array) || pcm.length < 16000 * 5) throw new Error('no se pudo leer el audio')
+  // Whisper usa ~1.3 GB: con menos de 1.5 GB libres ahogaría la compu; se intenta la próxima vez
+  if (os.freemem() < 1.5 * 1024 ** 3) throw new Error(`poca memoria libre (${(os.freemem() / 1024 ** 3).toFixed(1)} GB)`)
   lyricsGenFor = String(songPath)
-  const w = new Worker(path.join(__dirname, 'whisper-worker.js'), { workerData: { cacheDir: path.join(app.getPath('userData'), 'whisper') } })
+  // Proceso aparte con prioridad baja (whisper-worker.js): el ejecutable de Electron corriendo como Node
+  const w = fork(path.join(__dirname, 'whisper-worker.js'), [], {
+    serialization: 'advanced',   // el audio va como Float32Array, sin convertirlo
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', WHISPER_CACHE: path.join(app.getPath('userData'), 'whisper') },
+  })
   try {
     const words = await new Promise((ok, bad) => {
       w.on('message', m => {
@@ -385,14 +405,14 @@ ipcMain.handle('lyrics-generate', wrap(async (songPath, pcm, plain) => {
       })
       w.on('error', bad)
       w.on('exit', code => bad(new Error('Whisper se cerró (' + code + ')')))
-      w.postMessage({ pcm })
+      w.send({ pcm })
     })
     const lrc = buildLrc(words, plain)
     if (!lrc) throw new Error('no se oyó letra en la canción')
     return internet.setMyLyrics(lyricsGenFor, lrc)
   } finally {
     lyricsGenFor = null
-    w.terminate()
+    w.kill()
   }
 }))
 // Los bytes de un archivo de audio de tu música (para decodificarlo en la ventana)

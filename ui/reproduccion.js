@@ -186,20 +186,49 @@ const NET_CUT_WHY = {
   rechazo:  'YouTube no aceptó la verificación de la app ni con una sesión nueva; sólo deja oír el principio.',
   caducada: 'El enlace de YouTube caducó y no se pudo sacar otro.',
 }
+// YouTube cambió algo: varias canciones de internet distintas fallan seguidas (3 en 10 min). En vez
+// de intentarlas una por una, se avisa claro y por 15 min, al pasar de canción, se sigue con las
+// descargadas (si tú eliges una de internet, sí se intenta). En cuanto una de internet pasa del
+// minuto sin cortarse, todo vuelve a la normalidad
+const NET_STREAK = 3, NET_STREAK_WINDOW = 10 * 60000, NET_REST = 15 * 60000
+const netStreak = { songs: new Set(), at: 0, until: 0 }
+const netDown = () => Date.now() < netStreak.until
+function netStreakFail(song) {
+  if (Date.now() - netStreak.at > NET_STREAK_WINDOW) netStreak.songs.clear()
+  netStreak.at = Date.now()
+  netStreak.songs.add(song.path)
+  if (netStreak.songs.size < NET_STREAK || netDown()) return false
+  netStreak.until = Date.now() + NET_REST
+  const local = upcoming(200).some(i => !filtered[i]?.online)
+  notify('YouTube está fallando', `${netStreak.songs.size} canciones de internet seguidas no cargaron o se cortaron: seguramente YouTube cambió algo. ` +
+    (local ? 'Por 15 min sigo con tus canciones descargadas y luego lo vuelvo a intentar.' : 'Intenta en unos 15 min; tus canciones descargadas siguen funcionando.'), 'err')
+  return true
+}
+function netStreakOk() { netStreak.songs.clear(); netStreak.until = 0 }
+// Después de que una de internet falló: la siguiente, o con YouTube fallando la siguiente descargada
+function nextAfterNetFail() {
+  if (!netDown()) { nextSong(); return }
+  const next = upcoming(200).find(i => !filtered[i]?.online)
+  if (next != null) loadAndPlay(next)
+  else audio.pause()
+}
+
 function netCutSkip(song, reason) {
   if (song !== currentSong) return
   netCut = null
   netRetry = null
-  if (Date.now() - netCutNoticeAt > 10 * 60000) {
+  const streak = netStreakFail(song)
+  if (!streak && !netDown() && Date.now() - netCutNoticeAt > 10 * 60000) {
     netCutNoticeAt = Date.now()
     notify('YouTube cortó la canción', `${NET_CUT_WHY[reason] || 'Desde tu conexión sólo deja oír el principio.'} Sigo con la siguiente.`, 'err')
   }
-  nextSong()
+  nextAfterNetFail()
 }
 audio.addEventListener('timeupdate', async () => {
   const s = currentSong
   if (!s?.online) return
   if (netCut?.path === s.path) { if (audio.currentTime >= netCut.at) netCutSkip(s, netCut.reason); return }
+  if (audio.currentTime > 60 && (netStreak.songs.size || netStreak.until)) netStreakOk()   // YouTube ya responde
   if (Date.now() - netCutCheckAt < 2000) return
   netCutCheckAt = Date.now()
   const st = await netCutState(s)
@@ -225,8 +254,8 @@ function netFailed(song, err) {
     return
   }
   netRetry = null
-  notify('No se pudo cargar', `${song.title}: ${netErrText(err || 'sin datos')}. Sigo con la siguiente.`, 'err')
-  nextSong()   // si era la última: sigue el siguiente bloque de Nat o la radio
+  if (!netStreakFail(song) && !netDown()) notify('No se pudo cargar', `${song.title}: ${netErrText(err || 'sin datos')}. Sigo con la siguiente.`, 'err')
+  nextAfterNetFail()   // si era la última: sigue el siguiente bloque de Nat o la radio
 }
 audio.addEventListener('error', () => { if (currentSong?.online && /^(https?|spotidown):/.test(audio.src)) netFailed(currentSong) })
 // Sin datos el audio se queda "esperando" sin marcar error: 12 s sin avanzar cuenta como falla

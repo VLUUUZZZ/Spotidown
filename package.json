@@ -7,10 +7,12 @@
     "test": "node --test \"test/*.test.js\"",
     "movil:instalar": "npm --prefix mobile install",
     "movil:www": "npm --prefix mobile run build",
-    "movil:apk": "npm --prefix mobile run apk"
+    "movil:apk": "npm --prefix mobile run apk",
+    "instalador": "electron-builder --linux deb"
   },
   "devDependencies": {
-    "electron": "^45.7.0"
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
@@ -22,5 +24,69 @@
     "onnxruntime-web": "^1.31.1",
     "ws": "^8.23.3",
     "youtubei.js": "^18.3.0"
-  }
+  },
+  "overrides": {
+    "@huggingface/transformers": {
+      "onnxruntime-node": "$onnxruntime-node"
+    }
+  },
+  "description": "Reproductor de música con DJ Nat",
+  "author": {
+    "name": "Spotidown"
+  },
+  "build": {
+    "appId": "com.spotidown.app",
+    "productName": "Spotidown",
+    "asar": false,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "**/*",
+      "!mobile{,/**}",
+      "!test{,/**}",
+      "!docs{,/**}",
+      "!dist{,/**}",
+      "!build{,/**}",
+      "!.superpowers{,/**}",
+      "!*.md",
+      "!node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32}{,/**}",
+      "!node_modules/onnxruntime-node/bin/napi-v6/linux/arm64{,/**}",
+      "!node_modules/onnxruntime-node/bin/napi-v6/linux/x64/libonnxruntime_providers_{cuda,tensorrt}.so",
+      "!node_modules/@img/*-{darwin,win32,linuxmusl}-*{,/**}",
+      "!node_modules/onnxruntime-web/dist/!(ort.wasm.min.js|ort-wasm-simd-threaded.mjs|ort-wasm-simd-threaded.wasm)"
+    ],
+    "linux": {
+      "target": [
+        "deb"
+      ],
+      "category": "AudioVideo",
+      "icon": "build/icon.png",
+      "executableName": "spotidown",
+      "synopsis": "Tu música con DJ Nat",
+      "desktop": {
+        "entry": {
+          "Name": "Spotidown",
+          "Comment": "Mi música con DJ",
+          "Categories": "AudioVideo;Audio;Player;"
+        }
+      },
+      "maintainer": "Spotidown"
+    },
+    "deb": {
+      "depends": [
+        "ffmpeg",
+        "libgtk-3-0",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libasound2t64 | libasound2"
+      ]
+    }
+  },
+  "desktopName": "spotidown.desktop"
 }

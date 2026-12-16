@@ -1,0 +1,228 @@
+// Pruebas de la interfaz: abren la app de verdad (Electron, escondida y sin sonido) con datos y música
+// en carpetas temporales —no tocan tu biblioteca— y la manejan por el protocolo de depuración de Chromium.
+// Las canciones de prueba son tonos de 40 s que se generan con ffmpeg al empezar.
+// Sin pantalla (o sin ffmpeg o sin el binario de Electron) se saltan.
+const { test, before, after } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('fs'), os = require('os'), path = require('path'), net = require('net')
+const { spawn, spawnSync } = require('child_process')
+const WebSocket = require('ws')
+
+const ROOT = path.join(__dirname, '..')
+// SPOTIDOWN_BIN=dist/linux-unpacked/spotidown prueba la app ya empaquetada (y con el sandbox de Chromium)
+const packaged = process.env.SPOTIDOWN_BIN ? path.resolve(process.env.SPOTIDOWN_BIN) : null
+let electronBin = packaged
+if (!electronBin) try { electronBin = require('electron') } catch {}
+const ffmpeg = spawnSync('ffmpeg', ['-version']).status === 0
+const display = !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY)
+const skip = !display ? 'sin pantalla' : !ffmpeg ? 'sin ffmpeg' : !electronBin || !fs.existsSync(electronBin) ? 'sin Electron' : false
+
+const SONGS = [
+  { file: '01 Prueba Uno.mp3', title: 'Prueba Uno', artist: 'Artista A', album: 'Disco Prueba', hz: 330, color: 'red' },
+  { file: '02 Prueba Dos.mp3', title: 'Prueba Dos', artist: 'Artista A', album: 'Disco Prueba', hz: 440, color: 'blue' },
+  { file: '03 Otra Cosa.mp3', title: 'Otra Cosa', artist: 'Artista B', album: 'Otro Disco', hz: 550, color: 'green' },
+  { file: '04 Sin Letra.mp3', title: 'Sin Letra', artist: 'Artista C', album: 'Tercer Disco', hz: 660, color: 'yellow' },
+]
+// Letras inventadas (el repo es público: nada de letras reales)
+const LRC = n => `[00:00.50]Primera línea ${n}\n[00:02.00]Segunda línea ${n}\n[00:04.00]Tercera línea ${n}\n[00:30.00]Última línea ${n}`
+
+let tmp, proc, ws, id = 0
+const pending = new Map(), errors = []
+
+function freePort() {
+  return new Promise(ok => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => ok(p)) }) })
+}
+function send(method, params = {}) {
+  return new Promise((ok, bad) => { pending.set(++id, m => m.error ? bad(new Error(m.error.message)) : ok(m.result)); ws.send(JSON.stringify({ id, method, params })) })
+}
+// Corre código dentro de la página (las funciones de ui/*.js están a la mano) y regresa el resultado
+async function page(code) {
+  const r = await send('Runtime.evaluate', { expression: `(async () => { ${code} })()`, awaitPromise: true, returnByValue: true })
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
+  return r.result.value
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+async function until(code, ms = 8000) {
+  const t0 = Date.now()
+  for (;;) {
+    const v = await page(code)
+    if (v) return v
+    if (Date.now() - t0 > ms) throw new Error('no pasó a tiempo: ' + code)
+    await sleep(150)
+  }
+}
+
+before(async () => {
+  if (skip) return
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'spotidown-ui-'))
+  const music = path.join(tmp, 'musica'), data = path.join(tmp, 'datos')
+  fs.mkdirSync(music); fs.mkdirSync(data)
+  const lyrics = {}
+  for (const s of SONGS) {
+    const f = path.join(music, s.file)
+    const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=f=${s.hz}:d=40`, '-f', 'lavfi', '-i', `color=${s.color}:s=96x96:d=1`,
+      '-map', '0', '-map', '1', '-c:a', 'libmp3lame', '-b:a', '64k', '-c:v', 'mjpeg', '-disposition:v', 'attached_pic', '-id3v2_version', '3',
+      '-metadata', `title=${s.title}`, '-metadata', `artist=${s.artist}`, '-metadata', `album=${s.album}`, f])
+    if (r.status !== 0) throw new Error('ffmpeg: ' + r.stderr)
+    if (s.title !== 'Sin Letra') lyrics[f] = LRC(s.title)
+  }
+  // Con letra ya puesta no se busca en internet ni se prende Whisper
+  fs.writeFileSync(path.join(data, 'my-lyrics.json'), JSON.stringify(lyrics))
+
+  const port = await freePort()
+  proc = spawn(electronBin, [...(packaged ? [] : [ROOT, '--no-sandbox']), `--remote-debugging-port=${port}`, '--remote-allow-origins=http://127.0.0.1'], {
+    env: { ...process.env, SPOTIDOWN_TEST: '1', SPOTIDOWN_DATA: data, SPOTIDOWN_MUSIC: music }, stdio: 'ignore',
+  })
+  let target
+  for (let i = 0; i < 100 && !target; i++) {
+    await sleep(200)
+    try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page' && /index\.html/.test(t.url)) } catch {}
+  }
+  if (!target) throw new Error('la app no abrió')
+  ws = new WebSocket(target.webSocketDebuggerUrl, { origin: 'http://127.0.0.1' })
+  await new Promise((ok, bad) => { ws.on('open', ok); ws.on('error', bad) })
+  ws.on('message', raw => {
+    const m = JSON.parse(raw)
+    if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text)
+    if (pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id) }
+  })
+  await send('Runtime.enable')
+  // los avisos de la app (notify) quedan a la mano para revisarlos
+  await page(`window.__notes = []; window.addEventListener('sd-note', e => __notes.push(e.detail)); return true`)
+  await until(`return typeof allSongs !== 'undefined' && allSongs.filter(s => !s.online).length === ${SONGS.length}`, 20000)
+})
+
+after(async () => {
+  ws?.close()
+  if (proc && proc.exitCode == null) { proc.kill(); await new Promise(r => { proc.on('exit', r); setTimeout(r, 3000) }) }
+  if (tmp) fs.rmSync(tmp, { recursive: true, force: true })
+})
+
+test('arranca con las canciones de la carpeta y sin errores', { skip }, async () => {
+  // primero salen con el nombre del archivo; las etiquetas (título, artista, carátula) se leen después
+  const want = JSON.stringify(SONGS.map(s => s.title).sort())
+  await until(`return JSON.stringify(allSongs.map(s => s.title).sort()) === ${JSON.stringify(want)}`, 15000)
+  await until(`return allSongs.find(s => s.title === 'Prueba Uno')?.artist === 'Artista A' && !!allSongs.find(s => s.title === 'Prueba Uno').cover`, 15000)
+  assert.deepEqual(errors, [])
+})
+
+test('tocar una canción en el inicio pone esa, también si es de internet y no está en tu biblioteca', { skip }, async () => {
+  // Antes sonaba la primera de la biblioteca (indexOf daba -1)
+  const r = await page(`
+    const web = Online.toSong({ id: 'abcdefghijk', title: 'Una de Internet', artist: 'Alguien' })
+    songByPath.set(web.path, web)
+    recentPaths = [web.path, ...recentPaths]
+    navigate({ name: 'home' })
+    buildHome()
+    const tile = [...document.querySelectorAll('#home-tiles .tile')].find(t => t.querySelector('.tile-name').textContent === 'Una de Internet')
+    if (!tile) return 'sin tarjeta'
+    tile.querySelector('.card-play').click()
+    const was = currentSong?.title
+    playList([allSongs.find(s => s.title === 'Prueba Uno')], 0, SONGS_CTX)   // ya no se intenta bajar
+    recentPaths = recentPaths.filter(p => p !== web.path)
+    return was`)
+  assert.equal(r, 'Una de Internet')
+})
+
+test('reproduce, pasa a la siguiente y pausa', { skip }, async () => {
+  await page(`playList(allSongs.filter(s => !s.online), 0, SONGS_CTX); return true`)
+  await until(`return !audio.paused && audio.currentTime > 0.5`)
+  const first = await page(`return currentSong.title`)
+  await page(`nextSong(); return true`)
+  await until(`return currentSong.title !== ${JSON.stringify(first)} && audio.currentTime > 0.2`)
+  await page(`togglePlay(); return true`)
+  assert.equal(await page(`return audio.paused`), true)
+})
+
+test('la búsqueda filtra sola mientras escribes', { skip }, async () => {
+  await page(`const i = $('search'); i.value = 'prueba'; i.dispatchEvent(new Event('input')); return true`)
+  await until(`return view.name === 'search' && searchSongs.length === 2`)
+  assert.deepEqual(await page(`return searchSongs.map(s => s.title).sort()`), ['Prueba Dos', 'Prueba Uno'])
+  await page(`const i = $('search'); i.value = ''; i.dispatchEvent(new Event('input')); return true`)
+})
+
+test('la letra se pinta con la canción', { skip }, async () => {
+  await page(`playList([allSongs.find(s => s.title === 'Prueba Dos')], 0, SONGS_CTX); navigate({ name: 'lyrics' }); return true`)
+  await until(`return lyricLines.length === 4`)
+  await page(`audio.currentTime = 2.5; return true`)
+  await until(`return lyricIdx() === 1`.replace('lyricIdx()', 'curLyric'))
+  assert.equal(await page(`return lyricLines[curLyric].text`), 'Segunda línea Prueba Dos')
+  assert.equal(await page(`return $('lyr-title').textContent`), 'Prueba Dos')
+  await page(`audio.pause(); return true`)
+})
+
+test('sin letra: no hay botones y Whisper espera 20 s de canción antes de arrancar', { skip }, async () => {
+  const r = await page(`
+    const s = allSongs.find(x => x.title === 'Sin Letra')
+    playList([s], 0, SONGS_CTX)
+    await new Promise(r => setTimeout(r, 300))
+    audio.pause()
+    s.lyrics = ''
+    audio.currentTime = 1
+    autoGenerateLyrics(s)
+    return { soon: !!s.lyricsSoon, gen: !!lyrGen, text: $('lyrics-inner').textContent, buttons: $('lyrics-inner').querySelectorAll('button').length }`)
+  assert.equal(r.soon, true)
+  assert.equal(r.gen, false, 'no debe arrancar antes de 20 s')
+  assert.match(r.text, /no tiene letra/)
+  assert.match(r.text, /en unos segundos la empiezo a generar/)
+  assert.equal(r.buttons, 0)
+  await page(`playList([allSongs.find(s => s.title === 'Prueba Uno')], 0, SONGS_CTX); audio.pause(); return true`)   // así no se prende
+})
+
+test('DJ Nat: mientras habla sale en grande y al terminar regresan la carátula y la letra', { skip }, async () => {
+  await page(`navigate({ name: 'lyrics' }); dj.speaking = true; djSay('Hola, aquí Nat con algo bueno.'); return true`)
+  await until(`return $('view-lyrics').classList.contains('dj-talk')`)
+  const talk = await page(`return { text: $('lyr-dj-text').textContent, orb: getComputedStyle($('lyr-orb')).opacity, lyrics: getComputedStyle($('lyrics-scroll')).display }`)
+  assert.equal(talk.text, 'Hola, aquí Nat con algo bueno.')
+  assert.equal(talk.lyrics, 'none')
+  await page(`dj.speaking = false; renderDjPanel(); return true`)
+  await until(`return !$('view-lyrics').classList.contains('dj-talk')`)
+  assert.equal(await page(`return $('lyr-cover').classList.contains('pop')`), true)
+  assert.notEqual(await page(`return getComputedStyle($('lyrics-scroll')).display`), 'none')
+})
+
+test('el circulito de DJ abre a Nat en medio', { skip }, async () => {
+  await page(`navigate({ name: 'home' }); dj.thinking = true; $('btn-dj').click(); return true`)   // pensando: no arranca nada
+  assert.equal(await page(`return view.name`), 'lyrics')
+  assert.equal(await page(`return rightMode`), 'dj')
+  await page(`dj.thinking = false; renderDjPanel(); return true`)
+})
+
+test('si fallan 3 canciones de internet seguidas avisa una vez y sigue con las descargadas', { skip }, async () => {
+  const r = await page(`
+    __notes.length = 0
+    netStreakOk()
+    const fake = n => Online.toSong({ id: 'falla' + n + 'xxxxx', title: 'Falla ' + n, artist: 'X' })
+    const locals = allSongs.filter(s => !s.online)
+    const list = [fake(1), locals[0], fake(2), fake(3), locals[1]]
+    playList(list, 0, SONGS_CTX); audio.pause()
+    const a = netStreakFail(list[0]), b = netStreakFail(list[2]), c = netStreakFail(list[3])
+    const down = netDown()
+    filtered = [list[3], fake(4), locals[1]]; currentIdx = 0; currentSong = list[3]
+    nextAfterNetFail()
+    const next = currentSong.title
+    audio.pause()
+    const res = { a, b, c, down, next, notes: __notes.filter(n => n.title === 'YouTube está fallando').length }
+    netStreakOk()
+    return res`)
+  assert.equal(r.a, false)
+  assert.equal(r.b, false)
+  assert.equal(r.c, true)
+  assert.equal(r.down, true)
+  assert.equal(r.notes, 1)
+  assert.equal(r.next, 'Prueba Dos', 'se salta la de internet y pone la descargada')
+})
+
+test('paneles, menú y ajustes abren sin errores', { skip }, async () => {
+  await page(`
+    setRight('queue'); setRight('dj')
+    openSongMenu(allSongs[0], 200, 200); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    openSettings()
+    for (const v of ['songs', 'stats', 'history', 'liked']) navigate({ name: v })
+    navigate({ name: 'artist', key: allSongs[0].artist })
+    navigate({ name: 'album', key: albumKey(allSongs.find(s => s.title === 'Prueba Uno')) })
+    return true`)
+  await sleep(500)
+  assert.deepEqual(await page(`return viewSongs.map(s => s.title).sort()`), ['Prueba Dos', 'Prueba Uno'])
+  assert.deepEqual(errors, [])
+})

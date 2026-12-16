@@ -1,9 +1,16 @@
-// Corre en un hilo aparte: Whisper (whisper-small con tiempos por palabra, transformers.js sobre
+// Corre en un proceso aparte: Whisper (whisper-small con tiempos por palabra, transformers.js sobre
 // onnxruntime) escucha la canción y regresa cada palabra con su tiempo. El modelo (~240 MB) se baja la
 // primera vez a la carpeta de datos de la app. Usa ~1.3 GB de RAM mientras trabaja; al terminar quien
-// lo llamó cierra el hilo y se libera.
+// lo llamó cierra el proceso y se libera.
 // Mensajes: { pcm: Float32Array a 16 kHz mono } → { type: 'progress', stage, pct } … { type: 'done', words } | { type: 'error' }
-const { parentPort, workerData } = require('worker_threads')
+// Para no trabar la compu mientras escucha: prioridad baja (si otra cosa necesita el procesador,
+// Whisper espera) y sólo una parte de los núcleos. Es un proceso aparte y no un hilo porque en Linux
+// la prioridad es por hilo: se baja aquí, antes de que existan los demás, y todos la heredan
+const os = require('os')
+try { os.setPriority(19) } catch {}
+const send = m => process.send(m)
+const workerData = { cacheDir: process.env.WHISPER_CACHE }
+const THREADS = Math.max(2, Math.min(4, Math.floor(os.availableParallelism() / 3)))
 
 const MODEL = 'onnx-community/whisper-small_timestamped'
 const RATE = 16000
@@ -19,12 +26,13 @@ async function load() {
   asr = await pipeline('automatic-speech-recognition', MODEL, {
     dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' },
     device: 'cpu',
+    session_options: { intraOpNumThreads: THREADS, interOpNumThreads: 1 },
     // la primera vez: cuánto lleva bajado el modelo
     progress_callback: p => {
       if (p.status !== 'progress' || !p.total) return
       files[p.file] = [p.loaded, p.total]
       const [a, b] = Object.values(files).reduce(([x, y], [l, t]) => [x + l, y + t], [0, 0])
-      parentPort.postMessage({ type: 'progress', stage: 'model', pct: Math.floor(a * 100 / b) })
+      send({ type: 'progress', stage: 'model', pct: Math.floor(a * 100 / b) })
     },
   })
   return asr
@@ -35,7 +43,7 @@ async function run(pcm, language) {
   const total = pcm.length / RATE
   const words = []
   for (let start = 0; start < total; start += SEG - OVERLAP) {
-    parentPort.postMessage({ type: 'progress', stage: 'listen', pct: Math.floor(Math.min(start / total, 1) * 100) })
+    send({ type: 'progress', stage: 'listen', pct: Math.floor(Math.min(start / total, 1) * 100) })
     const end = Math.min(total, start + SEG)
     const out = await model(pcm.subarray(Math.floor(start * RATE), Math.floor(end * RATE)), {
       language, task: 'transcribe', return_timestamps: 'word', chunk_length_s: 30, stride_length_s: 5,
@@ -55,7 +63,8 @@ async function run(pcm, language) {
   return words
 }
 
-parentPort.on('message', async ({ pcm, language = 'spanish' }) => {
-  try { parentPort.postMessage({ type: 'done', words: await run(pcm, language) }) }
-  catch (e) { parentPort.postMessage({ type: 'error', error: e?.message || String(e) }) }
+process.on('message', async ({ pcm, language = 'spanish' }) => {
+  try { send({ type: 'done', words: await run(pcm, language) }) }
+  catch (e) { send({ type: 'error', error: e?.message || String(e) }) }
 })
+process.on('disconnect', () => process.exit(0))   // si la app se cierra, éste también

@@ -38,7 +38,8 @@ function buildLyrics(raw, { loading = false } = {}) {
     }
     const why = !currentSong ? ''
       : lyrGenNone.has(currentSong.path) ? 'No se oye que canten: parece instrumental.'
-      : currentSong.lyricsWaiting && lyrGen ? `La genero en cuanto termine la de «${esc(lyrGen.song.title)}».` : ''
+      : currentSong.lyricsWaiting && lyrGen ? `La genero en cuanto termine la de «${esc(lyrGen.song.title)}».`
+    : currentSong.lyricsSoon ? 'Si la sigues escuchando, en unos segundos la empiezo a generar.' : ''
     inner.innerHTML = `<div class="no-lyrics">Esta canción no tiene letra.${why ? `<small>${why}</small>` : ''}</div>`
     return
   }
@@ -236,10 +237,20 @@ async function songPcm(song) {
 const lyrGenNone = new Set(JSON.parse(localStorage.getItem('sd.lyrGenNone') || '[]'))
 // Sin letra en ningún lado: se genera sola mientras suena (una a la vez; si ya hay otra en camino, esta
 // se genera la próxima vez que suene)
+// Arranca hasta que llevas 20 s oyéndola: si sólo vas pasando canciones, Whisper no se prende
+const AUTO_LYRICS_AFTER = 20
+let autoLyricsTimer = 0
 function autoGenerateLyrics(song) {
+  clearTimeout(autoLyricsTimer)
   if (!song || song !== currentSong || song.lyrics || lyrGenNone.has(song.path)) return
   if (lyrGen) { song.lyricsWaiting = true; if (song !== lyrGen.song) buildLyrics(''); return }   // en cuanto termine la otra
   song.lyricsWaiting = false
+  if (audio.currentTime < AUTO_LYRICS_AFTER) {
+    if (!song.lyricsSoon) { song.lyricsSoon = true; buildLyrics('') }
+    autoLyricsTimer = setTimeout(() => autoGenerateLyrics(song), 1000)
+    return
+  }
+  song.lyricsSoon = false
   generateLyrics(song, '', { auto: true })
 }
 async function generateLyrics(song, plain, { auto = false } = {}) {

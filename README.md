@@ -15,6 +15,29 @@ npm test
 
 Para el análisis de audio y la voz Dalia hace falta `ffmpeg` (junto a la app, en la carpeta de arriba o instalado en el sistema).
 
+Con Electron 45 el programa de Electron ya no se baja con `npm install`: se baja la primera vez que corres `npm start`.
+
+### Instalador (Linux)
+
+```
+npm run instalador      # dist/music-player_1.0.0_amd64.deb
+sudo apt install ./dist/music-player_1.0.0_amd64.deb
+```
+
+Queda en el menú como **Spotidown** y en la terminal como `spotidown`, con el sandbox de Chromium (sin `--no-sandbox`). Usa los mismos datos que `npm start` (`~/.config/music-player`).
+
+### Pruebas
+
+`npm test` corre las del backend (descargas, caché, letras) y las de la interfaz (`test/ui.test.js`): éstas abren la app de verdad, escondida y sin sonido, con canciones de prueba generadas con `ffmpeg` y en carpetas temporales (no tocan tu música). Para probar la versión empaquetada: `SPOTIDOWN_BIN=dist/linux-unpacked/spotidown node --test test/ui.test.js`.
+
+### Cómo está armada la interfaz
+
+La interfaz está en `ui/`, un archivo por sección (inicio, búsqueda, reproducción, DJ, letras…). `index.html` los carga en orden y comparten sus variables, así que **el orden importa**: un archivo no puede usar al cargar algo que se define en uno de más abajo (dentro de funciones sí).
+
+### Letras
+
+Si una canción no tiene letra se busca en lrclib; si tampoco está, Whisper la escucha y la escribe solo, a partir de 20 s de canción, en un proceso aparte con prioridad baja y 4 núcleos (~1.5 min por canción). El modelo (~240 MB) se baja la primera vez.
+
 ## Celular
 
 Primero `npm install` en la raíz (de ahí salen los modelos y onnxruntime-web) y luego, con JDK 17 y el SDK de Android:
