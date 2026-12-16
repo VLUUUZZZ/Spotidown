@@ -87,7 +87,7 @@ window.addEventListener('blur', closeMenu)
 function openSettings() {
   $('settings').hidden = false
   $('lfm-msg').textContent = lfm.lastfm ? 'Last.fm ya está conectado. Pega otra key sólo si quieres cambiarla.'
-    : lfm.ready ? 'Sin key, los géneros salen de Claude y la radio de Deezer (gratis).' : ''
+    : lfm.ready ? (/claude/i.test(lfm.source) ? 'Sin key, los géneros salen de Claude y la radio de Deezer (gratis).' : `Sin key, los géneros salen de ${lfm.source} (gratis).`) : ''
   $('gem-msg').textContent = ''
   $('claude-msg').textContent = ''
   $('claude-msg').className = 'modal-msg'

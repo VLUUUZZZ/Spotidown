@@ -20,6 +20,52 @@ function cleanTags(list) {
     .slice(0, 20)
 }
 
+// ── Sin key de Last.fm: géneros gratis y sin cuenta, por artista ──
+// MusicBrainz (etiquetas que pone la comunidad, como Last.fm; 1 consulta por segundo) e iTunes
+// (el género principal del artista). Sus nombres se pasan a los que entiende la app (generos.js).
+const MB_UA = 'Spotidown/1.0 ( https://github.com/VLUUUZZZ/Spotidown )'
+const ITUNES_MAP = {
+  'música mexicana': 'regional mexicano', 'musica mexicana': 'regional mexicano', 'regional mexicano': 'regional mexicano',
+  'mexican': 'regional mexicano', 'regional mexican': 'regional mexicano', 'urbano latino': 'urbano latino', 'urban latino': 'urbano latino',
+  'pop latino': 'pop latino', 'latin pop': 'pop latino', 'latino': 'latin', 'latin': 'latin', 'música tropical': 'cumbia', 'tropical': 'cumbia',
+  'salsa y tropical': 'salsa', 'rock y alternativo': 'rock', 'rock latino': 'rock en español', 'alternativa': 'alternative',
+  'alternative': 'alternative', 'alternativo latino': 'rock en español', 'hip-hop/rap': 'hip hop', 'hip hop/rap': 'hip hop', 'r&b/soul': 'r&b',
+  'electrónica': 'electronic', 'electronic': 'electronic', 'dance': 'dance', 'pop': 'pop', 'rock': 'rock', 'metal': 'metal', 'jazz': 'jazz',
+  'clásica': 'classical', 'classical': 'classical', 'k-pop': 'k-pop', 'reggae': 'reggae', 'baladas y boleros': 'balada', 'romántica': 'balada',
+  'cantautores': 'cantautor', 'singer/songwriter': 'cantautor', 'indie pop': 'indie pop', 'indie rock': 'indie rock', 'banda': 'banda',
+  'norteño': 'norteño', 'ranchera': 'ranchera', 'mariachi': 'mariachi', 'cumbia': 'cumbia', 'bachata': 'bachata', 'merengue': 'merengue',
+  'reggaeton': 'reggaeton', 'reggaetón': 'reggaeton', 'trap latino': 'trap latino', 'pop en español': 'pop en español',
+  'folk': 'folk', 'rock en español': 'rock en español', 'hip-hop': 'hip hop', 'rap': 'rap', 'country': 'country',
+}
+const norm = t => String(t || '').toLowerCase().trim()
+async function freeArtistTags(artist) {
+  const out = new Map()
+  const add = (t, c) => { t = norm(t); if (t) out.set(t, Math.max(out.get(t) || 0, c)) }
+  try {
+    const d = await getJson('https://musicbrainz.org/ws/2/artist/?fmt=json&limit=3&query=' + encodeURIComponent(`artist:"${artist}"`), { 'user-agent': MB_UA, accept: 'application/json' })
+    const best = (d?.artists || []).find(a => norm(a.name) === norm(artist) || (a.score || 0) >= 95)
+    let tags = best?.tags || []
+    if (best?.id) {
+      // (la búsqueda casi nunca trae las etiquetas: se piden aparte, con géneros)
+      await sleep(1100)
+      const full = await getJson(`https://musicbrainz.org/ws/2/artist/${best.id}?fmt=json&inc=genres+tags`, { 'user-agent': MB_UA, accept: 'application/json' })
+      tags = [...(full?.genres || []), ...(full?.tags || []), ...tags]
+    }
+    tags = [...tags].sort((a, b) => b.count - a.count)
+    const top = tags[0]?.count || 1
+    for (const t of tags.slice(0, 12)) if (t.count > 0) add(t.name, Math.round(30 + 70 * t.count / top))
+  } catch {}
+  await sleep(1100)
+  try {
+    const d = await getJson('https://itunes.apple.com/search?entity=musicArtist&limit=3&country=mx&term=' + encodeURIComponent(artist))
+    const best = (d?.results || []).find(a => norm(a.artistName) === norm(artist)) || d?.results?.[0]
+    const g = norm(best?.primaryGenreName)
+    if (g && g !== 'música' && g !== 'music') add(ITUNES_MAP[g] || g, 100)
+  } catch {}
+  await sleep(2000)   // iTunes deja ~20 consultas por minuto
+  return [...out].sort((a, b) => b[1] - a[1]).slice(0, 20)
+}
+
 export function createLastfm() {
   let cache = { version: 1, tracks: {}, artists: {}, similar: {} }
   const ready = readJson('lastfm-cache.json', {}).then(c => { cache = Object.assign(cache, c) })
@@ -74,14 +120,27 @@ export function createLastfm() {
     },
     async tags(q) {
       await ready
-      if (!key()) return null
+      if (!key()) {
+        // Sin key: sólo por artista (una consulta por artista, no por canción), con fuentes gratis
+        let a = cache.artists[q.akey]
+        if (!fresh(a, TAGS_TTL)) {
+          const run = chain.then(() => freeArtistTags(q.artist))
+          chain = run.catch(() => {})
+          a = cache.artists[q.akey] = { tags: await run, at: Date.now(), free: true }
+          scheduleSave()
+        }
+        if (!cache.tracks[q.key]) { cache.tracks[q.key] = { tags: [], at: Date.now(), free: true }; scheduleSave() }
+        return { track: cache.tracks[q.key].tags, artist: a.tags }
+      }
       let t = cache.tracks[q.key]
+      if (t?.free) t = null   // con key, Last.fm sustituye lo de las fuentes gratis
       if (!fresh(t, TAGS_TTL)) {
         const d = await call({ method: 'track.gettoptags', artist: q.artist, track: q.title })
         t = cache.tracks[q.key] = { tags: cleanTags(d?.toptags?.tag), at: Date.now() }
         scheduleSave()
       }
       let a = cache.artists[q.akey]
+      if (a?.free) a = null
       if (!fresh(a, TAGS_TTL)) {
         const d = await call({ method: 'artist.gettoptags', artist: q.artist })
         a = cache.artists[q.akey] = { tags: cleanTags(d?.toptags?.tag), at: Date.now() }

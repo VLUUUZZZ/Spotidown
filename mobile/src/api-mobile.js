@@ -402,7 +402,8 @@ window.api = {
   openExternal: url => window.open(url, '_blank'),
 
   // Last.fm (géneros, moods y radio)
-  lastfmStatus: async () => ({ hasKey: lastfm.hasKey() }),
+  // (como en escritorio: sin key igual hay géneros, de MusicBrainz e iTunes)
+  lastfmStatus: async () => ({ hasKey: true, lastfm: lastfm.hasKey(), source: lastfm.hasKey() ? 'Last.fm' : 'MusicBrainz e iTunes' }),
   lastfmSetKey: key => lastfm.setKey(key),
   lastfmCached: () => lastfm.cached(),
   lastfmTags: q => lastfm.tags(q),
