@@ -421,6 +421,11 @@ ipcMain.handle('read-audio', wrap(async filePath => {
   if (!AUDIO_EXT.test(f) || !path.isAbsolute(f)) throw new Error('no es un archivo de audio')
   return fs.promises.readFile(f)
 }))
+// Escuchar con amigos: ntfy.sh no acepta mensajes de una página web (sí de la app): se mandan desde aquí
+ipcMain.handle('jam-send', async (_, topic, body) => {
+  if (!/^spotidown-jam-[a-z0-9]{6,12}$/.test(String(topic))) return false
+  try { return (await fetch('https://ntfy.sh/' + topic, { method: 'POST', body: String(body).slice(0, 4000) })).ok } catch { return false }
+})
 ipcMain.handle('lyrics-mine',  (_, songPath) => internet.myLyrics(String(songPath)))
 ipcMain.handle('lyrics-set',   wrap(async (songPath, text) => internet.setMyLyrics(String(songPath), text)))
 ipcMain.handle('net-catalog',  () => internet.catalog())

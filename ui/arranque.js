@@ -10,6 +10,7 @@ function openSongMenu(song, x, y) {
     ['queue', 'Agregar a la fila'],
     ['share', 'Compartir'],
     ['dedica', 'Dedicar'],
+    ...(jam.role === 'guest' ? [['jamreq', 'Pedírsela al anfitrión']] : [['jam', 'Escuchar con amigos']]),
     ...(song.online ? [netCat.songs[song.path] ? ['netdel', 'Quitar de tu biblioteca'] : ['netadd', 'Agregar a tu biblioteca']] : []),
     ...(song.online && api.netDownload ? [['netdl', netDownloading.has(song.path) ? `Descargando… ${netDownloading.get(song.path)}%` : 'Descargar']] : []),
     ['goqueue', 'Ir a la fila'],
@@ -56,6 +57,8 @@ ctxMenu.addEventListener('click', e => {
   if (b.dataset.act === 'queue')  addToQueue(s)
   if (b.dataset.act === 'share')  openShareSong(s)
   if (b.dataset.act === 'dedica') openDedicate(s)
+  if (b.dataset.act === 'jam')    openJam()
+  if (b.dataset.act === 'jamreq') jamRequest(s)
   if (b.dataset.act === 'netadd') netKeep(s)
   if (b.dataset.act === 'netdel') netForget(s)
   if (b.dataset.act === 'netdl')  netDownload(s)

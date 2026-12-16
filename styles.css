@@ -1114,3 +1114,14 @@ html.mobile body.m-lyrics .lyr-tr-btn { position: fixed; bottom: calc(env(safe-a
 .ded-song span { font-size: 13px; color: rgba(255,255,255,.7); }
 .ded-msg { min-height: 76px; resize: none; font-family: inherit; padding-top: 10px; }
 .ded-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+/* Escuchar con amigos */
+.jam-box { display: flex; flex-direction: column; gap: 10px; }
+.jam-p { font-size: 15px; color: rgba(255,255,255,.85); }
+.jam-p.dim { color: rgba(255,255,255,.6); font-size: 14px; margin-top: 6px; }
+.jam-code { font-size: 40px; font-weight: 900; letter-spacing: .12em; text-align: center; padding: 14px; border-radius: 12px; background: rgba(255,255,255,.08); user-select: all; -webkit-user-select: all; }
+.jam-input { text-transform: uppercase; letter-spacing: .1em; font-size: 20px; text-align: center; }
+.jam-box .wr-btn { justify-content: center; }
+.jam-pill { position: fixed; z-index: 60; top: calc(env(safe-area-inset-top) + 8px); right: 12px; padding: 7px 14px; border-radius: 999px;
+  background: #1ed760; color: #000; font-weight: 800; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.4); cursor: pointer; }
+.jam-pill[hidden] { display: none; }
+html.mobile body.m-handsfree .jam-pill { top: calc(env(safe-area-inset-top) + 46px); }

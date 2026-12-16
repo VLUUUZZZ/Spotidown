@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('api', {
   djClean:          (keep)    => ipcRenderer.invoke('dj-clean', keep),
   ytVideos:         (artist, title, live) => ipcRenderer.invoke('yt-videos', artist, title, live),
   djChatLog:        (who, text) => ipcRenderer.send('dj-chat-log', who, text),
+  jamSend:          (topic, body) => ipcRenderer.invoke('jam-send', topic, body),
   weather:          (city)    => ipcRenderer.invoke('weather', city),
   onDjChunk:        (cb)      => ipcRenderer.on('dj-chunk', (_, id, b64) => cb(id, b64)),
   djThink:          (sys, prompt, schema, urgent) => ipcRenderer.invoke('dj-think', sys, prompt, schema, urgent),

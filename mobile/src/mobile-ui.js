@@ -577,6 +577,7 @@ function setupDj() {
     if (!c) return
     if (c.dataset.switch) { closeSheet(); if (sd.dj.on) sd.djSwitch(); else sd.djStart(); return }
     if (c.dataset.hf) { closeSheet(); setHandsFree(!handsFree); return }
+    if (c.dataset.jam) { closeSheet(); window.openJam?.(); return }
     if (c.dataset.step) { closeSheet(); window.setStepMode?.(!document.body.classList.contains('m-stepmode')); return }
     if (c.dataset.ded) { closeSheet(); window.openDedicate?.(sd.currentSong); return }
     send(c.textContent)
@@ -665,6 +666,7 @@ function setupDj() {
       `<button data-hf="1" class="m-dj-chip-hf">${handsFree ? 'Apagar manos libres' : '🎙️ Manos libres («Oye Nat»)'}</button>` +
       `<button data-step="1">${document.body.classList.contains('m-stepmode') ? 'Apagar ritmo de tu paso' : '🏃 Al ritmo de tu paso'}</button>` +
       (s ? '<button data-ded="1">💌 Dedicar esta canción</button>' : '') +
+      '<button data-jam="1">👥 Escuchar con amigos</button>' +
       suggestions().map(t => `<button>${esc(t)}</button>`).join('')
     input.value = ''
     markMic()
@@ -946,6 +948,7 @@ export function goBack() {
   if (window.__closeDjSheet?.()) return true
   if (document.querySelector('.wrap-ov')) { window.closeWrap?.(); return true }
   if (document.querySelector('.share-ov')) { window.closeShareSong?.(); return true }
+  if (document.querySelector('.jam-ov')) { document.querySelector('.jam-ov').remove(); return true }
   if (document.querySelector('.ded-ov')) { document.querySelector('.ded-ov').remove(); return true }
   if (document.querySelector('.eq-ov')) { window.closeEq?.(); return true }
   if (!$('ctx-menu').hidden) { window.closeMenu?.(); return true }

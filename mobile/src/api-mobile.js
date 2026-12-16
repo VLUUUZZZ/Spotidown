@@ -334,6 +334,9 @@ if (Capacitor.isNativePlatform()) App.addListener('backButton', () => {
 
 window.api = {
   // Imagen (resumen del mes, tarjeta de una canción) → menú de compartir del teléfono (WhatsApp, historias…)
+  shareText: wrap(text => Share.share({ text })),
+  // (ntfy.sh no deja mandar desde la página: va por la parte nativa, sin "Origin")
+  jamSend: async (topic, body) => { try { return (await CapacitorHttp.post({ url: 'https://ntfy.sh/' + topic, data: body, headers: { 'content-type': 'text/plain' } })).status < 300 } catch { return false } },
   shareImage: wrap(async (dataUrl, name, text) => {
     const r = await Filesystem.writeFile({ path: name, data: dataUrl.split(',')[1], directory: Directory.Cache })
     await Share.share({ title: text || 'Spotidown', text: text || '', files: [r.uri] })

@@ -274,6 +274,21 @@ test('al ritmo de tu paso: detecta que caminas y le avisa a Nat una sola vez', {
   assert.deepEqual(r, { early: 0, called: ['caminando'], spm: 120 })
 })
 
+test('escuchar con amigos: el invitado pone la misma canción en el mismo segundo (por ntfy.sh)', { skip }, async () => {
+  const r = await page(`
+    const local = allSongs.filter(s => !s.online)
+    const code = 'T' + Math.random().toString(36).slice(2, 9).toUpperCase()
+    joinJam(code)
+    await new Promise(r => setTimeout(r, 2500))   // que se abra la conexión
+    const host = 'otro-telefono'
+    await api.jamSend(jamTopic(code), JSON.stringify({ t: 'state', from: host, name: 'Victor', song: jamSongOf(local[2]), pos: 10, at: Date.now(), playing: true }))
+    for (let i = 0; i < 60 && !(currentSong === local[2] && audio.currentTime > 9); i++) await new Promise(r => setTimeout(r, 250))
+    const res = { song: currentSong === local[2], synced: audio.currentTime > 9 && audio.currentTime < 20, ctx: playContext?.key }
+    leaveJam(); audio.pause()
+    return res`)
+  assert.deepEqual(r, { song: true, synced: true, ctx: 'jam:' })
+})
+
 test('si fallan 3 canciones de internet seguidas avisa una vez y sigue con las descargadas', { skip }, async () => {
   const r = await page(`
     __notes.length = 0
