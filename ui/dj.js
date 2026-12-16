@@ -393,11 +393,21 @@ async function djLine(kind, block, { noTime = false, urgent = false } = {}) {
       task += ' Comenta el clima con tus propias palabras.'
     }
   }
+  // De vez en cuando, la historia de la primera canción (o de su artista), como locutora de radio
+  let story = null
+  if (transition && !urgent && Math.random() < 0.35) {
+    story = await withTimeout(songStory(block.songs[0]), 3000).catch(() => null)
+    if (story) {
+      f.historia = story.text
+      task += ` Cuenta en una frase corta un dato de ${story.about === 'song' ? 'la primera canción' : 'su artista'} sacado de "historia" (con tus palabras, sin inventar nada que no diga).`
+    }
+  }
   if (dj.ai) {
     const r = await api.djThink(DJ_SYSTEM, `${task}\nDatos: ${JSON.stringify(f)}${djVariety()}`, undefined, urgent)
     if (r.ok) { const line = cleanLine(r.ok); rememberLine(line); return line }
   }
-  return templateLine(kind, f)
+  const base = templateLine(kind, f)
+  return story ? `${base} Dato curioso: ${story.text}` : base
 }
 
 // Texto → archivo de voz para frases que se preparan con calma (el siguiente bloque):
