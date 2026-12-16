@@ -896,6 +896,7 @@ export function goBack() {
   if (window.__closeDjSheet?.()) return true
   if (document.querySelector('.wrap-ov')) { window.closeWrap?.(); return true }
   if (document.querySelector('.share-ov')) { window.closeShareSong?.(); return true }
+  if (document.querySelector('.eq-ov')) { window.closeEq?.(); return true }
   if (!$('ctx-menu').hidden) { window.closeMenu?.(); return true }
   if (!$('settings').hidden) { window.closeSettings?.(); return true }
   if (body.classList.contains('m-lyrics')) { document.querySelector('.m-lyr-close').click(); return true }
