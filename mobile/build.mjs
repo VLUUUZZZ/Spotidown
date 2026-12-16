@@ -88,22 +88,22 @@ console.log('mezclas:', Object.keys(mixes).length, 'canciones')
 
 await build({
   entryPoints: [path.join(import.meta.dirname, 'src', 'api-mobile.js')],
-  bundle: true, format: 'iife', target: 'chrome100', outfile: path.join(WWW, 'api-mobile.js'),
+  bundle: true, minify: true, format: 'iife', target: 'chrome100', outfile: path.join(WWW, 'api-mobile.js'),
 })
 // Lo propio del iPhone (internet con youtubei.js y tu música de Archivos): se carga sólo en iOS
 await build({
   entryPoints: [path.join(import.meta.dirname, 'src', 'ios', 'index.js')],
-  bundle: true, format: 'iife', platform: 'browser', target: ['safari16'], outfile: path.join(WWW, 'ios.js'),
+  bundle: true, minify: true, format: 'iife', platform: 'browser', target: ['safari16'], outfile: path.join(WWW, 'ios.js'),
 })
 // BotGuard del PO token: corre en la vista escondida "de YouTube" del iPhone (BotGuardPlugin.swift)
 await build({
   entryPoints: [path.join(import.meta.dirname, 'src', 'ios', 'bg-driver.js')],
-  bundle: true, format: 'iife', platform: 'browser', target: ['safari16'], outfile: path.join(WWW, 'bg-driver.js'),
+  bundle: true, minify: true, format: 'iife', platform: 'browser', target: ['safari16'], outfile: path.join(WWW, 'bg-driver.js'),
 })
 // Whisper para generar letras (Web Worker) y el onnxruntime que usa (sólo la variante que carga: asyncify)
 await build({
   entryPoints: [path.join(import.meta.dirname, 'src', 'whisper-web.js')],
-  bundle: true, format: 'esm', platform: 'browser', target: ['chrome100', 'safari16'], outfile: path.join(WWW, 'whisper-web.js'),
+  bundle: true, minify: true, format: 'esm', platform: 'browser', target: ['chrome100', 'safari16'], outfile: path.join(WWW, 'whisper-web.js'),
 })
 const ORT_TF = path.join(ROOT, 'node_modules', '@huggingface', 'transformers', 'node_modules', 'onnxruntime-web', 'dist')
 fs.mkdirSync(path.join(WWW, 'ort'), { recursive: true })

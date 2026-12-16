@@ -43,6 +43,8 @@ const iosPlugin = name => new Proxy({}, { get: (_, m) => (...a) => loadIos().the
 const Music = IOS ? iosPlugin('Music') : registerPlugin('Music', { web: () => window.__musicWeb })
 // Música de internet (InternetPlugin.java)
 const Internet = IOS ? iosPlugin('Internet') : registerPlugin('Internet')
+// Lo de internet se deja listo a los pocos segundos de abrir (cuando la app ya se pintó)
+if (IOS) setTimeout(() => Internet.warm().catch(() => {}), 4000)
 let netLyricsCache = null
 // Letras igual que en la compu (lyrics-find.js): lrclib con el título limpio, luego con el primer
 // artista y luego por texto; las fallas no se guardan (se reintenta la próxima vez)

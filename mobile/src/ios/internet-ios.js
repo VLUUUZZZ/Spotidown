@@ -93,5 +93,8 @@ export const Internet = {
     }
     return { path: (await Filesystem.getUri({ path, directory: Directory.Documents })).uri }
   },
+  // Deja lista la sesión (PO token + youtubei.js) poco después de abrir la app: antes se armaba al
+  // poner la primera canción y ésta tardaba más (o pasaba el límite de 12 s)
+  warm: async () => { await yt().catch(e => log('warm', e.message)); return {} },
   addListener: (event, cb) => { (listeners[event] ||= []).push(cb); return Promise.resolve({ remove: () => {} }) },
 }

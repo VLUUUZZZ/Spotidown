@@ -347,7 +347,8 @@ function drawOrb(now) {
   orb.raf = requestAnimationFrame(drawOrb)
 }
 function paintOrb(cv, now) {
-  const dpr = window.devicePixelRatio || 1
+  // máximo 2x: en el iPhone (3x) eran 2.25 veces más píxeles con difuminado en cada cuadro y no se nota
+  const dpr = Math.min(2, window.devicePixelRatio || 1)
   const size = Math.round(cv.clientWidth * dpr)
   if (!size) return
   if (cv.width !== size) cv.width = cv.height = size
