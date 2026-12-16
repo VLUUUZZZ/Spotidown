@@ -241,6 +241,24 @@ test('dedicatoria: Nat la dice y pone la canción dedicada', { skip }, async () 
   assert.deepEqual(r, { playing: true, to: true, from: true, overlay: false })
 })
 
+test('Oye Nat: órdenes de voz', { skip }, async () => {
+  const r = await page(`
+    const local = allSongs.filter(s => !s.online)
+    playList(local, 0, SONGS_CTX)
+    await new Promise(r => audio.addEventListener('playing', r, { once: true }))
+    const first = currentSong
+    const notMe = handleVoice('pon la siguiente')
+    const heard = handleVoice('Oye Nat, siguiente')
+    for (let i = 0; i < 40 && currentSong === first; i++) await new Promise(r => setTimeout(r, 150))
+    const next = heard && currentSong !== first
+    setVolume(0.5); handleVoice('Nat súbele'); const louder = volume > 0.5
+    handleVoice('nat pausa'); const paused = audio.paused
+    let asked = null; const orig = djAsk; djAsk = t => { asked = t }
+    handleVoice('Oye Nat pon algo para limpiar la casa'); djAsk = orig
+    return { notMe, next, louder, paused, asked }`)
+  assert.deepEqual(r, { notMe: false, next: true, louder: true, paused: true, asked: 'pon algo para limpiar la casa' })
+})
+
 test('si fallan 3 canciones de internet seguidas avisa una vez y sigue con las descargadas', { skip }, async () => {
   const r = await page(`
     __notes.length = 0

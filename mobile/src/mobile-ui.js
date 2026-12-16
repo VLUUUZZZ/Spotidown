@@ -576,6 +576,8 @@ function setupDj() {
     const c = e.target.closest('button')
     if (!c) return
     if (c.dataset.switch) { closeSheet(); if (sd.dj.on) sd.djSwitch(); else sd.djStart(); return }
+    if (c.dataset.hf) { closeSheet(); setHandsFree(!handsFree); return }
+    if (c.dataset.ded) { closeSheet(); window.openDedicate?.(sd.currentSong); return }
     send(c.textContent)
   })
   // Micrófono: dictado de Android (pide permiso la primera vez)
@@ -590,6 +592,50 @@ function setupDj() {
       if (said) { input.value = said; send(said) }
     } catch (e) { console.warn('dictado', e) }
   })
+
+  // ── Manos libres: la app escucha sola y lo que empieza con "Nat…" / "Oye Nat…" lo hace (voz.js).
+  // Se escucha a ratos (el sistema corta tras un silencio) y se vuelve a empezar; mientras Nat habla, no.
+  let handsFree = false, hfText = '', hfTimer = null, hfListening = false
+  const hfPill = document.createElement('button')
+  hfPill.className = 'm-hf-pill'; hfPill.hidden = true
+  hfPill.innerHTML = '<span class="mini-orb"><i></i><i></i><i></i></span><span>Di «Oye Nat…»</span><b>×</b>'
+  hfPill.addEventListener('click', () => setHandsFree(false))
+  document.body.append(hfPill)
+  SpeechRecognition.addListener?.('partialResults', d => { hfText = d?.matches?.[0] || hfText })
+  SpeechRecognition.addListener?.('listeningState', d => {
+    if (d?.status !== 'stopped') return
+    hfListening = false
+    const said = hfText; hfText = ''
+    if (said && handsFree) window.handleVoice?.(said)
+    if (handsFree) { clearTimeout(hfTimer); hfTimer = setTimeout(hfListen, 400) }
+  })
+  async function hfListen() {
+    if (!handsFree || hfListening) return
+    if (sd.dj.speaking) { hfTimer = setTimeout(hfListen, 800); return }
+    try {
+      hfListening = true
+      await SpeechRecognition.start({ language: 'es-MX', maxResults: 1, partialResults: true, popup: false })
+    } catch (e) {
+      hfListening = false
+      if (handsFree) hfTimer = setTimeout(hfListen, 1500)
+    }
+  }
+  async function setHandsFree(on) {
+    if (on) {
+      try {
+        const p = await SpeechRecognition.checkPermissions()
+        if (p.speechRecognition !== 'granted' && (await SpeechRecognition.requestPermissions()).speechRecognition !== 'granted') {
+          window.notify?.('Sin permiso de micrófono no puedo escucharte'); return
+        }
+      } catch {}
+    }
+    handsFree = on
+    hfPill.hidden = !on
+    body.classList.toggle('m-handsfree', on)
+    clearTimeout(hfTimer)
+    if (on) { window.notify?.('Manos libres: di «Oye Nat, pon…» o «Nat, siguiente»'); hfListen() }
+    else { hfListening = false; SpeechRecognition.stop?.().catch(() => {}) }
+  }
 
   // Sugerencias armadas con tu música (géneros, moods y artistas que más tienes)
   const suggestions = () => {
@@ -615,6 +661,8 @@ function setupDj() {
     }
     sheet.querySelector('.m-dj-chips').innerHTML =
       `<button data-switch="1" class="m-dj-chip-switch"><span class="mini-orb"><i></i><i></i><i></i></span>${sd.dj.on ? 'Cambia la vibra' : 'Iniciar DJ'}</button>` +
+      `<button data-hf="1" class="m-dj-chip-hf">${handsFree ? 'Apagar manos libres' : '🎙️ Manos libres («Oye Nat»)'}</button>` +
+      (s ? '<button data-ded="1">💌 Dedicar esta canción</button>' : '') +
       suggestions().map(t => `<button>${esc(t)}</button>`).join('')
     input.value = ''
     markMic()
