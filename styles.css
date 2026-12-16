@@ -1096,3 +1096,12 @@ html:not(.mobile) .m-all #song-list, html:not(.mobile) .m-all #track-head, html:
 html.mobile .eq-ov { align-items: flex-end; }
 html.mobile .eq-box { border-radius: 16px 16px 0 0; padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
 html.mobile body.m-lyrics .karaoke-btn { position: fixed; bottom: calc(env(safe-area-inset-bottom) + 150px); right: 14px; }
+/* Traducción de la letra */
+.lyric-tr { display: block; font-size: .62em; font-weight: 600; opacity: .7; margin-top: 2px; }
+.lyr-tr-btn { position: absolute; left: 18px; bottom: 18px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 8px 14px 8px 10px;
+  border-radius: 999px; background: rgba(0,0,0,.35); color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; }
+.lyr-tr-btn[hidden], #view-lyrics.dj-talk .lyr-tr-btn { display: none; }
+.lyr-tr-btn svg { width: 20px; height: 20px; }
+.lyr-tr-btn.on { background: #fff; color: #000; }
+.lyr-tr-btn.busy { opacity: .6; }
+html.mobile body.m-lyrics .lyr-tr-btn { position: fixed; bottom: calc(env(safe-area-inset-bottom) + 150px); left: 14px; }
