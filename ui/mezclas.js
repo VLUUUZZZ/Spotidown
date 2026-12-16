@@ -208,7 +208,7 @@ async function tagLibrary() {
   if (!lfm.ready) return
 
   const seen = new Set()
-  const todo = allSongs.filter(s => s.lfmKey && !(s.lfmKey in lfm.tracks) && !seen.has(s.lfmKey) && seen.add(s.lfmKey))
+  const todo = [...allSongs, ...heardOnline()].filter(s => s.lfmKey && !(s.lfmKey in lfm.tracks) && !seen.has(s.lfmKey) && seen.add(s.lfmKey))
   // De 20 en 20 a la vez: con Last.fm igual van en fila (main.js respeta su límite); con Claude
   // las 20 se clasifican en una sola pregunta
   const STEP = 20

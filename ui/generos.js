@@ -290,10 +290,23 @@ function reindexTags() {
   genreCache = null
 }
 
+// Las de internet que escuchaste (aunque no las guardes) también cuentan para tus géneros
+function heardOnline() {
+  const out = []
+  for (const [p, m] of Object.entries(netSeen)) {
+    if (netCat.songs[p]) continue   // las guardadas ya están en allSongs
+    let s = songByPath.get(p)
+    if (!s) { s = netSongFromCatalog(p, m); songByPath.set(p, s) }
+    applyTags(s)
+    out.push(s)
+  }
+  return out
+}
+
 function getGenreGroups() {
   if (genreCache) return genreCache
   const map = new Map(GENRES.map(g => [g.id, { ...g, kind: 'genre', key: g.id, songs: [] }]))
-  for (const s of allSongs) for (const id of s.genres || []) map.get(id).songs.push(s)
+  for (const s of [...allSongs, ...heardOnline()]) for (const id of s.genres || []) map.get(id).songs.push(s)
   for (const g of map.values()) g.songs.sort((a, b) => b.genreScore.get(g.id) - a.genreScore.get(g.id))
   const list = [...map.values()].filter(g => g.songs.length).sort((a, b) => b.songs.length - a.songs.length)
   genreCache = { map, genres: list.filter(g => !g.mood), moods: list.filter(g => g.mood) }

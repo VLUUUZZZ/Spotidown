@@ -182,7 +182,23 @@ function fillGenreShelves() {
     row.closest('.shelf').hidden = !list.length && (lfm.ready || id === 'home-moods')
     const frag = document.createDocumentFragment()
     list.slice(0, 16).forEach(g => frag.appendChild(makeGenreCard(g)))
-    if (!list.length && !lfm.ready && id === 'home-genres') {
+    // Sin canciones tuyas con género (p. ej. en el iPhone, todo de internet): los géneros de la app,
+    // que se buscan en internet al tocarlos
+    if (!list.length && id === 'home-genres' && api.netSearch) {
+      row.closest('.shelf').hidden = false
+      for (const g of GENRES.filter(g => !g.mood && g.id !== 'envivo').slice(0, 16)) {
+        const card = document.createElement('div')
+        card.className = 'card'
+        card.innerHTML = `<div class="card-img-wrap"><div class="card-img genre-img" style="background:${rgb(g.color)}"><span class="genre-name">${esc(g.name)}</span></div></div>` +
+          `<div class="card-title">${esc(g.name)}</div><div class="card-sub">En internet</div>`
+        card.addEventListener('click', () => {
+          document.querySelector('.m-nav [data-k=search]')?.click()
+          $('search').value = g.name
+          $('search').dispatchEvent(new Event('input', { bubbles: true }))
+        })
+        frag.appendChild(card)
+      }
+    } else if (!list.length && !lfm.ready && id === 'home-genres') {
       const card = document.createElement('div')
       card.className = 'card'
       card.innerHTML =

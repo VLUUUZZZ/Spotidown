@@ -5,6 +5,33 @@ let lyrTrOn = load('lyrTr', false)
 const lyrTrCache = new Map()   // texto de la letra → { lang, lines }
 let lyrTrRun = 0
 
+// Idioma de la letra por sus palabras más comunes (para MyMemory, que necesita saberlo)
+const LANG_WORDS = {
+  es: 'que el la de y mi tu no me te lo en yo por con un una es se si pero como mas más amor quiero', en: "the you i and my me to it is in your a of on don't i'm love be we all oh baby that",
+  pt: 'você voce não nao eu meu minha com uma pra tá ta sou muito saudade', fr: "je tu et le les pas mon moi est c'est une dans pour", it: 'io sei che non il della per sono mio ti amo',
+}
+const LANG_SETS = Object.fromEntries(Object.entries(LANG_WORDS).map(([k, v]) => [k, new Set(v.split(' '))]))
+function guessLang(lines) {
+  const score = Object.fromEntries(Object.keys(LANG_SETS).map(k => [k, 0]))
+  for (const w of lines.join(' ').toLowerCase().match(/[\p{L}']+/gu) || []) for (const k in LANG_SETS) if (LANG_SETS[k].has(w)) score[k]++
+  const [best, n] = Object.entries(score).sort((a, b) => b[1] - a[1])[0]
+  return n ? best : ''
+}
+// MyMemory (servicio público de traducción, sin cuenta): una línea por consulta, sin repetir el coro
+let lyrLangHint = ''
+async function translateMyMemory(lines, lang) {
+  if (!lang) lang = guessLang(lines) || lyrLangHint
+  if (!lang || lang === 'es') return { lang: lang || 'es', lines: lines.map(() => '') }
+  const uniq = [...new Set(lines)], tr = new Map()
+  for (let i = 0; i < uniq.length; i += 4) {
+    await Promise.all(uniq.slice(i, i + 4).map(async l => {
+      const d = await (await fetch(`https://api.mymemory.translated.net/get?langpair=${lang}|es&q=` + encodeURIComponent(l.slice(0, 450)))).json()
+      if (d?.responseStatus === 200) tr.set(l, String(d.responseData?.translatedText || ''))
+    }))
+  }
+  return { lang, lines: lines.map(l => tr.get(l) || '') }
+}
+
 async function translateLines(lines) {
   const key = lines.join('\n')
   if (lyrTrCache.has(key)) return lyrTrCache.get(key)
@@ -15,8 +42,9 @@ async function translateLines(lines) {
   const out = []
   let lang = ''
   for (const c of chunks) {
-    const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=es&dt=t&q=' + encodeURIComponent(c.join('\n')))
-    if (!r.ok) throw new Error('traductor ' + r.status)
+    // Google a veces no deja (en el iPhone contesta "demasiadas consultas"): entonces MyMemory
+    const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=es&dt=t&q=' + encodeURIComponent(c.join('\n'))).catch(() => null)
+    if (!r?.ok) { const res = await translateMyMemory(lines); lyrTrCache.set(key, res); return res }
     const d = await r.json()
     lang ||= d[2] || ''
     const text = (d[0] || []).map(x => x[0] || '').join('')
@@ -39,6 +67,8 @@ async function checkLyricLang() {
   btn.hidden = true
   if (!els.length) return
   const texts = els.map(e => e.firstChild?.textContent || e.textContent)
+  lyrLangHint = guessLang(texts)
+  if (lyrLangHint === 'es') return   // en español: ni se pregunta
   try {
     const head = await translateLines(texts.slice(0, 4))
     if (my !== lyrTrRun) return

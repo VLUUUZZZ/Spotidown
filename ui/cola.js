@@ -135,7 +135,10 @@ function netSeenAdd(song) {
   if (keys.length > 500) for (const k of keys.sort((a, b) => netSeen[a].at - netSeen[b].at).slice(0, keys.length - 500)) delete netSeen[k]
   save('netSeen', netSeen)
   if (!songByPath.has(song.path)) songByPath.set(song.path, song)
+  // se le busca su género (para Tus géneros) unos segundos después, sin estorbar a la canción
+  clearTimeout(netSeenTagTimer); netSeenTagTimer = setTimeout(() => tagLibrary(), 8000)
 }
+let netSeenTagTimer = null
 function netKeep(song) {
   if (!song?.online || netCat.songs[song.path]) return
   netCat = Online.addToCatalog(netCat, song)
