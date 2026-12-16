@@ -1,6 +1,9 @@
 const fs   = require('fs')
 const path = require('path')
 const Online = require('./online')
+const { createLyricsFinder } = require('./lyrics-find')
+// Lo de YouTube Music que no depende de Node (el iPhone usa lo mismo): yt-music.js
+const { CLIENTS, BOT, str, biggest, toItem, audioFormats, kbps, isM4a, pick, withPot, createYtMusic } = require('./yt-music')
 const { createNetCache, fetchRange, stillValid } = require('./net-cache')
 const createPoToken = require('./potoken')
 
@@ -13,9 +16,6 @@ const CHUNK = 2 * 1024 * 1024
 // Se prueban en orden: estos clientes dan la dirección del audio directa (sin descifrar nada).
 // VISIONOS primero: con PO token es el que entrega la canción completa (IOS y ANDROID_VR, aun con
 // token, se cortan en el primer MiB con 403 en casi todas)
-const CLIENTS = ['VISIONOS', 'IOS', 'ANDROID_VR', 'ANDROID']
-const BOT = /not a bot|LOGIN_REQUIRED|confirm (that )?you/i
-
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 function readJson(p, def) {
   try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return def }
@@ -24,45 +24,6 @@ function readJson(p, def) {
 function writeJson(p, data) {
   try { fs.writeFileSync(p + '.tmp', JSON.stringify(data)); fs.renameSync(p + '.tmp', p) }
   catch (e) { console.error('internet save error:', path.basename(p), e.message) }
-}
-
-const str = x => String(x?.toString?.() ?? x ?? '').trim()
-// La miniatura más grande; las de Google se piden a 544 px (en los resultados vienen de 60 o 120)
-function biggest(thumbs) {
-  const best = [...(thumbs || [])].sort((a, b) => (b.width || 0) - (a.width || 0))[0]?.url || null
-  return best && best.replace(/=w\d+-h\d+/, '=w544-h544')
-}
-const names = list => (list || []).map(a => str(a.name)).filter(Boolean).join(', ')
-// Artistas sin página propia no traen liga: salen del texto ("Artista • Álbum • 3:21")
-function artistFromText(item) {
-  const runs = item.flex_columns?.[1]?.title?.runs || []
-  const parts = runs.map(r => str(r.text)).join('').split(' • ')
-  return /^(canción|video|song|sencillo|álbum|album|single|ep)$/i.test(parts[0] || '') ? parts[1] || '' : parts[0] || ''
-}
-// youtubei.js → { id, title, artist, album, duration, thumb } (lo que entiende Online.toSong)
-function toItem(x, dflt = {}) {
-  const v = x?.primary || x   // en las listas de reproducción viene envuelta
-  const id = v?.video_id || v?.id
-  if (!id || !v.title || /^(MPR|VL|UC|PL)/.test(id)) return null
-  return {
-    id, title: str(v.title),
-    artist: names(v.artists) || names(v.authors) || str(v.author?.name || v.author) || dflt.artist || artistFromText(v),
-    album: str(v.album?.name) || dflt.album || '',
-    duration: v.duration?.seconds || 0,
-    thumb: biggest(v.thumbnail?.contents || v.thumbnail || v.thumbnails) || dflt.thumb || null,
-  }
-}
-const toSongs = (list, max, dflt) => (list || []).map(x => toItem(x, dflt)).filter(Boolean).slice(0, max).map(Online.toSong)
-
-// Sólo audio, con dirección directa
-const audioFormats = info => (info.streaming_data?.adaptive_formats || []).filter(f => f.url && f.has_audio && !f.has_video && !f.is_drc)
-const kbps = f => Math.round((f.average_bitrate || f.bitrate || 0) / 1000)
-const isM4a = f => /audio\/mp4/.test(f.mime_type || '')
-// El mejor que quepa en la calidad pedida (normal ≤ 160 kbps, ahorro ≤ 70 kbps); si ninguno, el más chico
-function pick(formats, quality) {
-  const max = quality === 'ahorro' ? 70 : 160
-  const sorted = [...formats].sort((a, b) => kbps(b) - kbps(a))
-  return sorted.find(f => kbps(f) <= max) || sorted[sorted.length - 1] || null
 }
 
 // Nombre de archivo válido en Windows (y en los demás)
@@ -84,14 +45,6 @@ async function connectYt(tokens, log = () => {}) {
   }
   return Innertube.create({ ...opts, generate_session_locally: true })
 }
-// La dirección del audio con el PO token de la sesión (pot), como la pide el reproductor web
-function withPot(url, pot) {
-  if (!pot) return url
-  const u = new URL(url)
-  u.searchParams.set('pot', pot)
-  return u.toString()
-}
-
 // dir: datos de la app; musicDir: tu carpeta de música (las descargas van a musicDir/Spotidown)
 module.exports = function createInternet({ dir, musicDir, connect = connectYt, poToken, onProgress = () => {}, cacheOptions }) {
   const CATALOG = path.join(dir, 'internet-songs.json')
@@ -180,40 +133,7 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, p
 
   // ── Buscar ──────────────────────────────────────────────────────────────────
   // pages: páginas de resultados (~20 c/u); para la página de un artista se piden varias
-  async function search(q, pages = 1) {
-    pages = Math.max(1, Math.min(6, pages))
-    let page = await (await yt()).music.search(String(q), { type: 'song' })
-    const shelves = [].concat(page.contents || [])
-    const all = shelves.flatMap(s => [...(s?.contents || [])])
-    for (let i = 1; i < pages && page.has_continuation; i++) {
-      try { page = await page.getContinuation(); all.push(...(page.contents?.contents || [])) }
-      catch { break }   // lo que ya hay sirve
-    }
-    return toSongs(all, 20 * pages)
-  }
-
-  // [{ url, title, artist, thumb, count }] — url es la clave con la que luego se pide el álbum
-  async function albums(q) {
-    const page = await (await yt()).music.search(String(q), { type: 'album' })
-    return [].concat(page.contents || []).flatMap(s => [...(s?.contents || [])])
-      .filter(a => a?.id && /^MPR/.test(a.id))
-      .slice(0, 20)
-      .map(a => ({ url: a.id, title: str(a.title), artist: names(a.artists) || str(a.author?.name) || artistFromText(a),
-                   thumb: Online.fixThumb(biggest(a.thumbnail?.contents)), count: 0 }))
-  }
-
-  async function album(id, title) {
-    const a = await (await yt()).music.getAlbum(String(id))
-    const h = a.header || {}
-    const thumb  = biggest(h.thumbnail?.contents || h.thumbnails || h.thumbnail)
-    const artist = str(h.author?.name) || str(h.strapline_text_one)
-    return toSongs(a.contents, 200, { album: title || str(h.title), artist, thumb }).map(s => ({ ...s, album: title || s.album }))
-  }
-
-  async function related(id) {
-    const panel = await (await yt()).music.getUpNext(String(id), true)
-    return toSongs(panel?.contents, 21).filter(s => s.id !== id).slice(0, 20)
-  }
+  const { search, albums, album, related, toSongs } = createYtMusic({ yt, Online })
 
   // ── Audio ───────────────────────────────────────────────────────────────────
   // Prueba cada cliente y usa el primero que de verdad entregue el audio. use(formatos) regresa lo que
@@ -390,36 +310,19 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, p
   // Primero por título y artista; si no sale, por texto libre con el título limpio (en tu carpeta hay
   // títulos como "Artista - Canción (Video Oficial)")
   const LRCLIB_UA = { 'User-Agent': 'Spotidown (app personal)' }
-  async function lrclib(params) {
-    const url = 'https://lrclib.net/api/search?' + new URLSearchParams(params)
-    for (let i = 0, wait = 1000; i < 4; i++, wait *= 2) {
-      try {
-        const r = await fetch(url, { headers: LRCLIB_UA, signal: AbortSignal.timeout(15000) })
-        if (r.status === 429 || r.status === 503) { await sleep(wait); continue }
-        if (!r.ok) throw new Error('lrclib http ' + r.status)
-        const data = await r.json()
-        return Array.isArray(data) ? data : []
-      } catch (e) {
-        if (/lrclib http/.test(e.message)) throw e
-        await sleep(wait)
-      }
-    }
-    throw new Error('lrclib no contestó')
-  }
-  const cleanTitle = t => String(t || '')
-    .replace(/\s*[([][^)\]]*(?:official|oficial|video|audio|lyric|letra|visualizer|remaster|en vivo|live|hd|4k)[^)\]]*[)\]]/gi, '')
-    .replace(/\s+/g, ' ').trim()
-  // "Natanael Cano, Tito Double P, Ovi" → "Natanael Cano" (lrclib no encuentra con todos juntos)
-  const firstArtist = a => String(a || '').split(/\s*(?:,|&|\/|\bfeat\.?|\bft\.?|\bx\b|\by\b)\s*/i)[0].trim()
+  // lrclib (lyrics-find.js, el mismo código que el celular)
+  const finder = createLyricsFinder({
+    Online,
+    getJson: async url => {
+      const r = await fetch(url, { headers: LRCLIB_UA, signal: AbortSignal.timeout(15000) })
+      return { status: r.status, data: r.ok ? await r.json() : null }
+    },
+  })
   async function lyrics(song) {
     if (myLyrics[song.path]) return myLyrics[song.path]
     if (song.path in lyricsCache) return Online.cleanLyrics(lyricsCache[song.path])
     try {
-      const title = cleanTitle(song.title), artist = song.artist || '', first = firstArtist(artist)
-      const d = song.duration || 0
-      let lrc = Online.pickLyrics(await lrclib({ track_name: title, artist_name: artist }), d)
-      if (!lrc && first && first !== artist) lrc = Online.pickLyrics(await lrclib({ track_name: title, artist_name: first }), d)
-      if (!lrc && title) lrc = Online.pickLyrics(await lrclib({ q: [first, title].filter(Boolean).join(' ') }), d)
+      const lrc = await finder.lookup(song)
       lyricsCache[song.path] = lrc
       writeJson(LYRICS, lyricsCache)
       return lrc
@@ -427,19 +330,7 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, p
   }
 
   // Para escoger a mano: los resultados de lrclib, los de duración parecida primero
-  async function findLyrics({ title, artist, duration }) {
-    const q = [firstArtist(artist), cleanTitle(title)].filter(Boolean).join(' ').trim()
-    if (!q) return []
-    const list = await lrclib({ q })
-    const d = +duration || 0
-    return list
-      .filter(r => r.syncedLyrics || r.plainLyrics)
-      .map(r => ({ id: r.id, title: r.trackName || r.name || '', artist: r.artistName || '', album: r.albumName || '', duration: r.duration || 0,
-                   synced: !!r.syncedLyrics, text: Online.cleanLyrics(r.syncedLyrics || r.plainLyrics) || '' }))
-      .filter(r => r.text)
-      .sort((a, b) => (d ? Math.abs(a.duration - d) - Math.abs(b.duration - d) : 0) || b.synced - a.synced)
-      .slice(0, 20)
-  }
+  const findLyrics = song => finder.find(song)
   // La que pusiste tú (texto simple o LRC con tiempos); vacía la quita y vuelve la de siempre
   function setMyLyrics(songPath, text) {
     const t = String(text || '').replace(/\r\n?/g, '\n').trim()

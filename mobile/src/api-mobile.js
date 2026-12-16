@@ -16,16 +16,45 @@ import { ytVideos } from './youtube-web.js'
 import { songKey } from './song-key.mjs'
 import { hdCover } from './covers-hd.js'
 import { setupMobileUiWhenReady, goBack } from './mobile-ui.js'
+import { createLyricsFinder } from '../../lyrics-find.js'
+import { buildLrc } from '../../lyrics-gen.js'
 
 // Volumen de la música siempre al 100 % (el original): el volumen lo ponen los botones del celular.
 // renderer.js arrancaba en 66 % (el de escritorio) y se oía más bajito que en otros reproductores.
 try { localStorage.setItem('sd.volume', '1') } catch {}
 
+// En el iPhone no hay MusicPlugin ni InternetPlugin (son de Android): ios.js (src/ios/) hace lo mismo
+// con youtubei.js y la carpeta de la app en Archivos; se carga sólo ahí, la primera vez que se usa
+const IOS = Capacitor.getPlatform() === 'ios'
+let iosLoad = null
+const loadIos = () => iosLoad || (iosLoad = new Promise((ok, bad) => {
+  const s = document.createElement('script')
+  s.src = 'ios.js'
+  s.onload = () => ok(window.__ios)
+  s.onerror = () => bad(new Error('no cargó ios.js'))
+  document.head.appendChild(s)
+}))
+const iosPlugin = name => new Proxy({}, { get: (_, m) => (...a) => loadIos().then(x => x[name][m](...a)) })
 // android/.../MusicPlugin.java (en la compu, para ver el diseño, se puede simular con window.__musicWeb)
-const Music = registerPlugin('Music', { web: () => window.__musicWeb })
+const Music = IOS ? iosPlugin('Music') : registerPlugin('Music', { web: () => window.__musicWeb })
 // Música de internet (InternetPlugin.java)
-const Internet = registerPlugin('Internet')
+const Internet = IOS ? iosPlugin('Internet') : registerPlugin('Internet')
 let netLyricsCache = null
+// Letras igual que en la compu (lyrics-find.js): lrclib con el título limpio, luego con el primer
+// artista y luego por texto; las fallas no se guardan (se reintenta la próxima vez)
+const lyricsFinder = createLyricsFinder({
+  Online: window.Online,
+  getJson: async url => {
+    const r = await CapacitorHttp.get({ url, headers: { 'User-Agent': 'Spotidown (app personal)' }, connectTimeout: 15000, readTimeout: 15000 })
+    return { status: r.status, data: typeof r.data === 'string' ? JSON.parse(r.data || 'null') : r.data }
+  },
+})
+// La letra que pusiste tú (o que generó Whisper): va antes que todo, como my-lyrics.json en la compu
+let myLyrics = null
+const myLyricsLoad = async () => myLyrics || (myLyrics = await readJson('my-lyrics.json', {}))
+// Whisper (whisper-web.js en un Web Worker): una canción a la vez
+const lyricsGenListeners = []
+let lyricsGenFor = null
 let netMeta = null
 const netMetaLoad = async () => netMeta || (netMeta = await readJson('net-meta.json', {}))
 
@@ -126,7 +155,7 @@ const mediaSessionShim = {
     const external = /^https?:\/\/(?!localhost)/.test(art.src)
     const load = async () => {
       // (de internet: si no se deja bajar directo, por la app)
-      const blob = await get(art.src).catch(e => external ? get(location.origin + '/_net_?u=' + encodeURIComponent(art.src)) : Promise.reject(e))
+      const blob = await get(art.src).catch(e => external && !IOS ? get(location.origin + '/_net_?u=' + encodeURIComponent(art.src)) : Promise.reject(e))
       return await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(blob) })
     }
     const attempt = tries => load().then(src => {
@@ -220,7 +249,8 @@ function setupExtraButtons() {
     else sd.djStart()
   }).catch(() => {})
 }
-if (Capacitor.isNativePlatform()) {
+// (en el iPhone no: el plugin no existe en iOS y WebKit ya pone la canción en la pantalla de bloqueo)
+if (Capacitor.isNativePlatform() && !IOS) {
   Object.defineProperty(navigator, 'mediaSession', { value: mediaSessionShim, configurable: true })
 }
 // El WebView de Android no trae MediaMetadata: renderer.js tronaba al darle play (antes de
@@ -282,7 +312,8 @@ window.api = {
   // Música
   getMusicDir: async () => '/storage/emulated/0/Music',
   // MainActivity.java sirve /_music_/<ruta> (bien hecho para adelantar la canción)
-  fileUrl: p => Capacitor.isNativePlatform() ? location.origin + '/_music_' + p.split('/').map(encodeURIComponent).join('/') : Capacitor.convertFileSrc(p),
+  // (en el iPhone, el archivo directo: iOS sí deja adelantar la canción)
+  fileUrl: p => Capacitor.isNativePlatform() && !IOS ? location.origin + '/_music_' + p.split('/').map(encodeURIComponent).join('/') : Capacitor.convertFileSrc(p),
   loadCache: async () => {
     const withNet = async c => {
       // las descargadas de internet siempre con su título y artista guardados (no el nombre del archivo)
@@ -322,7 +353,7 @@ window.api = {
   hdCover: song => hdCover(Music, song, window.api.fileUrl),
   readMeta: async path => {
     const m = await Music.readMeta({ path })
-    if (m.cover) m.cover = window.api.fileUrl(m.cover)
+    if (m.cover && !m.cover.startsWith('data:')) m.cover = window.api.fileUrl(m.cover)
     // Descargada de internet: título, artista, carátula y letra guardados al bajarla
     const d = (await netMetaLoad())[path]
     if (d) {
@@ -330,6 +361,8 @@ window.api = {
       if (!m.cover && d.cover) m.cover = d.cover
       if (!m.lyrics && d.lyrics) m.lyrics = window.Online.cleanLyrics(d.lyrics)
     }
+    const mine = (await myLyricsLoad())[path]
+    if (mine) m.lyrics = mine
     return m
   },
   onLibraryChanged: cb => listeners.library.push(cb),
@@ -355,6 +388,7 @@ window.api = {
   // El enlace pasa por la app (MainActivity /_net_): directo de googlevideo el motor de audio lo dejaba mudo
   netStream: async id => {
     const r = await Internet.stream({ id, quality: localStorage.getItem('sd.netQuality')?.replace(/"/g, '') || 'normal' })
+    if (IOS) return r   // en el iPhone el reproductor va directo a googlevideo (con el PO token)
     // con el id: la app la baja completa mientras suena (NetCache.java) y un cambio de red no la para
     return { ...r, url: location.origin + '/_net_?u=' + encodeURIComponent(r.url) + '&id=' + encodeURIComponent(id) }
   },
@@ -384,22 +418,55 @@ window.api = {
   onNetProgress: cb => { Internet.addListener('downloadProgress', d => cb(d)) },
   // Letra de lrclib (como el Downloader): sincronizada de duración más cercana; se guarda por canción
   netLyrics: async song => {
+    const mine = (await myLyricsLoad())[song.path]
+    if (mine) return mine
     const cache = netLyricsCache || (netLyricsCache = await readJson('net-lyrics.json', {}))
-    if (song.path in cache) return window.Online.cleanLyrics(cache[song.path])   // las guardadas antes venían con créditos
-    const params = { track_name: song.title, artist_name: song.artist }
-    for (let i = 0, wait = 1000; i < 4; i++, wait *= 2) {
-      try {
-        const r = await CapacitorHttp.get({ url: 'https://lrclib.net/api/search', params, headers: { 'User-Agent': 'Spotidown (app personal)' } })
-        if (r.status === 429 || r.status === 503) { await new Promise(ok => setTimeout(ok, wait)); continue }
-        if (r.status !== 200) break
-        const lrc = window.Online.pickLyrics(Array.isArray(r.data) ? r.data : [], song.duration || 0)
-        cache[song.path] = lrc
-        writeJson('net-lyrics.json', cache)
-        return lrc
-      } catch { await new Promise(ok => setTimeout(ok, wait)) }
-    }
-    return null   // sin guardar: se vuelve a intentar la próxima vez
+    // antes se guardaba también "no hay" (null) y ya nunca se volvía a buscar: ésas se intentan otra vez
+    if (cache[song.path]) return window.Online.cleanLyrics(cache[song.path])
+    try {
+      const lrc = await lyricsFinder.lookup(song)
+      if (lrc) { cache[song.path] = lrc; writeJson('net-lyrics.json', cache) }
+      return lrc
+    } catch { return null }
   },
+  // Poner la letra a mano: buscar en lrclib, guardar la tuya (vacía la quita)
+  findLyrics: q => lyricsFinder.find(q),
+  myLyrics: async songPath => (await myLyricsLoad())[songPath] || null,
+  setLyrics: async (songPath, text) => {
+    const all = await myLyricsLoad()
+    const t = String(text || '').replace(/\r\n?/g, '\n').trim()
+    if (t) all[songPath] = t
+    else delete all[songPath]
+    await writeJson('my-lyrics.json', all)
+    return t || null
+  },
+  // Los bytes de una canción de tu música (para escucharla con Whisper)
+  readAudio: async path => new Uint8Array(await (await fetch(window.api.fileUrl(path))).arrayBuffer()),
+  // Generar o sincronizar la letra con Whisper (whisper-base, 77 MB, se baja la primera vez)
+  generateLyrics: async (songPath, pcm, plain) => {
+    if (lyricsGenFor) throw new Error('ya se está generando la letra de otra canción')
+    if (!(pcm instanceof Float32Array) || pcm.length < 16000 * 5) throw new Error('no se pudo leer el audio')
+    lyricsGenFor = String(songPath)
+    const w = new Worker('whisper-web.js', { type: 'module' })
+    try {
+      const words = await new Promise((ok, bad) => {
+        w.onmessage = ({ data: m }) => {
+          if (m.type === 'progress') lyricsGenListeners.forEach(cb => cb({ path: lyricsGenFor, stage: m.stage, pct: m.pct }))
+          else if (m.type === 'done') ok(m.words)
+          else bad(new Error(m.error))
+        }
+        w.onerror = e => bad(new Error('Whisper se cerró: ' + (e.message || 'error')))
+        w.postMessage({ pcm }, [pcm.buffer])
+      })
+      const lrc = buildLrc(words, plain)
+      if (!lrc) throw new Error('no se oyó letra en la canción')
+      return window.api.setLyrics(lyricsGenFor, lrc)
+    } finally {
+      lyricsGenFor = null
+      w.terminate()
+    }
+  },
+  onLyricsGenProgress: cb => lyricsGenListeners.push(cb),
 
   // Análisis de audio: el que hizo la compu (build.mjs lo mete en la app), por título y artista
   audioCached: async () => {

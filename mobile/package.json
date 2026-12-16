@@ -8,7 +8,9 @@
     "sync": "node build.mjs && npx cap sync android",
     "apk": "node build.mjs && npx cap sync android && cd android && gradlew.bat assembleDebug",
     "postinstall": "patch-package",
-    "nuevas": "node tools/analizar-nuevas.mjs"
+    "nuevas": "node tools/analizar-nuevas.mjs",
+    "apk-linux": "node build.mjs && npx cap sync android && cd android && bash ./gradlew assembleDebug",
+    "ios": "node build.mjs && npx cap sync ios && npx cap open ios"
   },
   "dependencies": {
     "@capacitor-community/speech-recognition": "^6.0.1",
@@ -17,6 +19,7 @@
     "@capacitor/app": "^6.0.3",
     "@capacitor/core": "^6.2.3",
     "@capacitor/filesystem": "^6.0.4",
+    "@capacitor/ios": "^6.2.4",
     "@jofr/capacitor-media-session": "^4.0.0"
   },
   "devDependencies": {

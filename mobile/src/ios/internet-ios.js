@@ -1,0 +1,96 @@
+// Música de internet en el iPhone: lo que en Android hace InternetPlugin.java con NewPipe (que no existe
+// en iOS), aquí con youtubei.js y PO token, como en la compu (el mismo yt-music.js). Responde igual que el
+// plugin de Android para que api-mobile.js no cambie: search/albums/album/related → { items },
+// stream → { url, mime, bitrate }, download → { path }, y avisa 'downloadProgress' { id, pct }.
+import { Innertube } from 'youtubei.js/web'
+import { Filesystem, Directory } from '@capacitor/filesystem'
+import ytm from '../../../yt-music.js'
+import { capFetch } from './cap-fetch.js'
+import { createPoTokenWeb } from './potoken-web.js'
+import { toBase64 } from '../store.js'
+
+const { CLIENTS, BOT, audioFormats, pick, isM4a, withPot, createYtMusic } = ytm
+const log = (...a) => console.log('[internet]', ...a)
+const tokens = createPoTokenWeb({ fetch: capFetch, log })
+
+let tube = null, tubeFor = null
+async function yt() {
+  let t = null
+  try { t = await tokens.get() } catch (e) { log('sin token, se sigue sin él:', e.message) }
+  if (tube && tubeFor === (t?.session || null)) return tube
+  const opts = { lang: 'es', location: 'MX', retrieve_player: false, fetch: capFetch }
+  tube = t ? await Innertube.create({ ...opts, visitor_data: t.visitorData, po_token: t.session })
+           : await Innertube.create({ ...opts, generate_session_locally: true })
+  tubeFor = t?.session || null
+  return tube
+}
+const music = createYtMusic({ yt, Online: window.Online })
+// canción de la app → lo que regresa el plugin de Android (api-mobile.js le vuelve a pasar Online.toSong)
+const asItem = s => ({ id: s.id, title: s.title, artist: s.artist, album: s.album, duration: s.duration, thumb: s.cover })
+
+let goodClient = null
+// El primer cliente que de verdad dé el audio (como withFormats en internet.js)
+async function audioFor(id, quality) {
+  const t = await yt()
+  const pot = t.session?.po_token
+  let po = null
+  try { po = await tokens.mint(id) } catch {}
+  let error = null
+  for (const client of goodClient ? [goodClient, ...CLIENTS.filter(c => c !== goodClient)] : CLIENTS) {
+    try {
+      const info = await t.getBasicInfo(id, po ? { client, po_token: po } : { client })
+      const formats = audioFormats(info)
+      if (!formats.length) throw new Error([info.playability_status?.status, info.playability_status?.reason].filter(Boolean).join(': ') || 'sin audio')
+      const f = quality ? pick(formats, quality) : (pick(formats.filter(isM4a), 'normal') || pick(formats, 'normal'))
+      goodClient = client
+      return { f, url: withPot(f.url, pot) }
+    } catch (e) {
+      log('audio', id, client, e.message)
+      if (!error || (!BOT.test(error.message) && BOT.test(e.message))) error = e
+    }
+  }
+  throw error || new Error('sin audio')
+}
+
+const listeners = { downloadProgress: [] }
+const CHUNK = 2 * 1024 * 1024
+const safeName = n => String(n).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 150) || 'canción'
+
+export const Internet = {
+  search: async ({ q, pages }) => ({ items: (await music.search(q, pages)).map(asItem) }),
+  albums: async ({ q }) => ({ items: await music.albums(q) }),
+  album: async ({ url }) => ({ items: (await music.album(url)).map(asItem) }),
+  related: async ({ id }) => ({ items: (await music.related(id)).map(asItem) }),
+  // En el iPhone el reproductor pide la dirección de googlevideo directo (con el PO token en "pot")
+  stream: async ({ id, quality = 'normal' }) => {
+    const { f, url } = await audioFor(id, quality)
+    return { url, mime: (f.mime_type || 'audio/mp4').split(';')[0], bitrate: f.average_bitrate || f.bitrate || 0 }
+  },
+  // A Documentos/Spotidown (se ve en la app Archivos), en pedazos de 2 MB; si YouTube la corta, se
+  // pide la dirección otra vez con una sesión nueva (como en la compu)
+  download: async ({ id, name }) => {
+    let { f, url } = await audioFor(id)
+    const path = `Spotidown/${safeName(name || id)}.${isM4a(f) ? 'm4a' : 'webm'}`
+    let done = 0, total = 0, renewed = 0
+    await Filesystem.writeFile({ path, directory: Directory.Documents, data: '', recursive: true })
+    try {
+      while (!total || done < total) {
+        const r = await capFetch(url, { headers: { range: `bytes=${done}-${done + CHUNK - 1}` }, binary: true })
+        if (r.status === 403 && renewed < 2) { renewed++; await tokens.renew(); tube = null; ({ url } = await audioFor(id)); continue }
+        if (r.status !== 206 && r.status !== 200) throw new Error('YouTube contestó ' + r.status)
+        const bytes = new Uint8Array(await r.arrayBuffer())
+        if (!bytes.length) throw new Error('respuesta vacía')
+        total = total || +(r.headers.get('content-range') || '').split('/')[1] || (r.status === 200 ? bytes.length : 0)
+        await Filesystem.appendFile({ path, directory: Directory.Documents, data: toBase64(bytes) })
+        done += bytes.length
+        const pct = total ? Math.floor(done * 100 / total) : 0
+        listeners.downloadProgress.forEach(cb => cb({ id, pct }))
+      }
+    } catch (e) {
+      await Filesystem.deleteFile({ path, directory: Directory.Documents }).catch(() => {})
+      throw e
+    }
+    return { path: (await Filesystem.getUri({ path, directory: Directory.Documents })).uri }
+  },
+  addListener: (event, cb) => { (listeners[event] ||= []).push(cb); return Promise.resolve({ remove: () => {} }) },
+}
