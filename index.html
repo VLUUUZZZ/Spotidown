@@ -196,11 +196,13 @@
       </section>
 
       <section id="view-lyrics" class="view" hidden>
+        <div class="lyr-gen-pill" id="lyr-gen-pill" hidden></div>
         <div class="lyr-stage">
           <div class="lyr-side">
             <div class="lyr-cover ph" id="lyr-cover"></div>
             <div class="lyr-title link-plain" id="lyr-title"></div>
             <div class="lyr-artist" id="lyr-artist"></div>
+            <button class="lyr-edit" id="lyr-edit">Cambiar letra</button>
           </div>
           <div class="scroller" id="lyrics-scroll">
             <div class="lyrics-inner" id="lyrics-inner"></div>
@@ -389,6 +391,28 @@
       <div class="modal-actions">
         <button class="btn-sec" id="lfm-cancel">Cancelar</button>
         <button class="btn-pri" id="lfm-save">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Poner la letra a mano: buscarla en lrclib o pegarla (con tiempos [mm:ss.xx] se sincroniza) -->
+  <div class="modal-back" id="lyr-modal" hidden>
+    <div class="modal lyr-modal">
+      <h2 id="lyr-modal-title">Letra</h2>
+      <div class="lyr-q">
+        <input id="lyr-q-title" class="modal-input modal-text" type="text" placeholder="Canción" spellcheck="false"/>
+        <input id="lyr-q-artist" class="modal-input modal-text" type="text" placeholder="Artista" spellcheck="false"/>
+      </div>
+      <p class="modal-msg" id="lyr-msg"></p>
+      <div class="lyr-results" id="lyr-results"></div>
+      <h3 class="modal-h3">La letra</h3>
+      <textarea id="lyr-text" class="modal-input modal-text lyr-text" spellcheck="false"
+        placeholder="Escoge una de arriba o pega aquí la letra. Si trae tiempos como [01:23.45] se va pintando con la canción."></textarea>
+      <div class="modal-actions">
+        <button class="btn-sec lyr-remove" id="lyr-remove" hidden>Quitar la mía</button>
+        <button class="btn-sec lyr-gen" id="lyr-gen" title="Whisper escucha la canción en tu compu: si arriba hay letra sin tiempos se los pone; si no, la escribe">Generar con la canción</button>
+        <button class="btn-sec" id="lyr-cancel">Cancelar</button>
+        <button class="btn-pri" id="lyr-save">Guardar</button>
       </div>
     </div>
   </div>

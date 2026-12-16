@@ -12,7 +12,9 @@ const RETRY_MS = 1500
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
-// Un pedazo del audio. Regresa { status, bytes, total, mime }
+// Un pedazo del audio. Regresa { status, bytes, total, mime }, o { status } si no lo entregó, o
+// { status, bad } si entregó algo que no es lo que se pidió (otro rango, otro tamaño): eso no se escribe.
+// Si se cae la red lanza el error (lo distingue quien llama)
 async function fetchRange(url, from, to, headers = {}) {
   const res = await fetch(url, { headers: { ...headers, Range: `bytes=${from}-${to}` }, signal: AbortSignal.timeout(30000) })
   if (res.status !== 206 && !(res.status === 200 && from === 0)) {
@@ -20,13 +22,18 @@ async function fetchRange(url, from, to, headers = {}) {
     return { status: res.status }
   }
   const bytes = Buffer.from(await res.arrayBuffer())
-  const cr = /\/(\d+)\s*$/.exec(res.headers.get('content-range') || '')
-  return { status: res.status, bytes, total: cr ? +cr[1] : res.status === 200 ? bytes.length : 0,
-           mime: (res.headers.get('content-type') || 'audio/mp4').split(';')[0].trim() }
+  const mime = (res.headers.get('content-type') || 'audio/mp4').split(';')[0].trim()
+  if (res.status === 200) return { status: 200, bytes, total: bytes.length, mime }   // no hizo caso al Range: es todo
+  const cr = /^bytes (\d+)-(\d+)\/(\d+)\s*$/.exec(res.headers.get('content-range') || '')
+  if (!cr) return { status: 206, bad: 'sin Content-Range' }
+  const [a, b, total] = [+cr[1], +cr[2], +cr[3]]
+  if (a !== from || b > to || b >= total) return { status: 206, bad: `pidió ${from}-${to}, llegó ${a}-${b}/${total}` }
+  if (bytes.length !== b - a + 1) return { status: 206, bad: `${a}-${b} son ${b - a + 1} bytes, llegaron ${bytes.length}` }
+  return { status: 206, bytes, total, mime }
 }
 
 // La dirección del audio trae hasta cuándo vale (expire=, en segundos). Si da 403 y todavía vale, no
-// caducó: YouTube cortó la canción ahí y pedir otra dirección no sirve (sólo gasta peticiones)
+// caducó: YouTube rechazó el PO token (o no había). Otra dirección con la misma sesión no sirve
 function stillValid(url) {
   try { const exp = +new URL(url).searchParams.get('expire'); return exp > 0 && exp * 1000 > Date.now() + 30000 } catch { return false }
 }
@@ -57,6 +64,7 @@ function createNetCache(dir, { retryMs = RETRY_MS, giveUpMs = GIVE_UP, chunk = C
   // refresh(): otra dirección del mismo audio, o null
   async function open(key, url, { headers, refresh } = {}) {
     const first = await fetchRange(url, 0, chunk - 1, headers)
+    if (first.bad) { log('audio', 'respuesta mala al empezar: ' + first.bad); throw new Error('respuesta mala: ' + first.bad) }
     if (!first.bytes || !first.total) throw new Error('http ' + first.status)
     const e = {
       key, url, headers, refresh, mime: first.mime, total: first.total, have: 0, failed: false, dropped: false, running: false,
@@ -72,38 +80,67 @@ function createNetCache(dir, { retryMs = RETRY_MS, giveUpMs = GIVE_UP, chunk = C
     return e
   }
 
+  // Por qué se dejó de bajar (e.reason, lo ve la interfaz con state()):
+  //   'rechazo'  403 con la dirección todavía vigente: YouTube no aceptó el PO token de la sesión
+  //   'caducada' 403/410 con la dirección vencida y no se pudo sacar otra
+  //   'red'      sin conexión (o sin avanzar) por más de giveUpMs
+  //   'rango'    el servidor entrega otra cosa que la pedida (no se escribe nada de eso)
+  //   'formato'  la dirección nueva es de otro tamaño: no se mezclan bytes de dos archivos
+  //   'http'     otro error que no se arregla reintentando (404, 416…)
+  const fail = (reason, msg, cut = false) => Object.assign(new Error(msg), { reason, cut })
+
   async function download(e) {
     if (e.running || e.have >= e.total) return
     e.running = true
     e.failed = false
-    let last = Date.now(), refreshed = 0, out = null
+    e.reason = null
+    let last = Date.now(), refreshed = 0, bad = 0, netErr = null, out = null
     try {
       out = await fs.promises.open(e.file, 'r+')
       while (e.have < e.total && !e.dropped) {
         let r = null
-        try { r = await fetchRange(e.url, e.have, Math.min(e.have + chunk, e.total) - 1, e.headers) } catch {}
+        try { r = await fetchRange(e.url, e.have, Math.min(e.have + chunk, e.total) - 1, e.headers) }
+        catch (err) {
+          // se anota cuando cambia (no 80 líneas iguales mientras no hay red)
+          if (err.message !== netErr) { netErr = err.message; log('audio', `red: ${err.message} en el byte ${e.have} de ${e.total}`) }
+        }
         if (r?.bytes?.length) {
-          await out.write(r.bytes, 0, r.bytes.length, e.have)
-          e.have += r.bytes.length
+          if (r.total !== e.total) throw fail('formato', `el audio cambió de tamaño (${e.total} → ${r.total})`)
+          const { bytesWritten } = await out.write(r.bytes, 0, r.bytes.length, e.have)
+          if (bytesWritten !== r.bytes.length) throw fail('rango', `se escribieron ${bytesWritten} de ${r.bytes.length} bytes`)
+          e.have += r.bytes.length   // hasta que ya está escrito: lo leído nunca va adelante de lo guardado
           last = Date.now()
+          netErr = null
           e.wake()
           continue
         }
-        if (r && (r.status === 403 || r.status === 410)) {   // la dirección ya no sirve: una nueva
-          const valid = stillValid(e.url)
-          log('audio', `http ${r.status} en el byte ${e.have} de ${e.total} (${valid ? 'corte: la dirección todavía valía' : 'caducada'})`)
-          const url = !valid && refreshed++ < 3 && e.refresh ? await e.refresh().catch(() => null) : null
-          if (url) { e.url = url; continue }
-          // YouTube ya no entrega más (en algunas redes sólo deja el primer pedazo): la canción se corta ahí
-          throw Object.assign(new Error('http ' + r.status), { cut: true })
+        if (r?.bad) {
+          log('audio', `respuesta mala en el byte ${e.have}: ${r.bad}`)
+          if (++bad > 3) throw fail('rango', 'respuesta mala: ' + r.bad)
+          await sleep(retryMs)
+          continue
         }
-        // Se cayó la red (o cambió): se reintenta desde donde iba
-        if (Date.now() - last > giveUpMs) throw new Error('sin datos')
+        if (r && (r.status === 403 || r.status === 410)) {
+          const rejected = stillValid(e.url)
+          log('audio', `http ${r.status} en el byte ${e.have} de ${e.total} (${rejected ? 'rechazo: la dirección todavía valía' : 'caducada'})`)
+          // refresh({ rejected }) decide si vale la pena: con rechazo sólo sirve una sesión de PO token nueva
+          const url = refreshed++ < 3 && e.refresh
+            ? await e.refresh({ rejected }).catch(err => { log('audio', 'no se pudo renovar la dirección: ' + err.message); return null })
+            : null
+          if (url) { e.url = url; continue }
+          // YouTube ya no entrega más: la canción se corta donde va
+          throw fail(rejected ? 'rechazo' : 'caducada', 'http ' + r.status, true)
+        }
+        if (r && r.status >= 400 && r.status < 500 && r.status !== 429) throw fail('http', 'http ' + r.status)
+        // Se cayó la red, cambió, o el servidor tuvo un error pasajero (5xx, 429): desde donde iba
+        if (Date.now() - last > giveUpMs) throw fail('red', r ? 'http ' + r.status : 'sin datos')
         await sleep(retryMs)
       }
     } catch (err) {
       e.failed = true
+      e.reason = err.reason || 'red'
       if (err.cut) e.cut = true
+      if (!err.reason) log('audio', 'falla inesperada: ' + err.message)
     } finally {
       e.running = false
       await out?.close().catch(() => {})
@@ -162,8 +199,8 @@ function createNetCache(dir, { retryMs = RETRY_MS, giveUpMs = GIVE_UP, chunk = C
 
   const get = key => { const e = all.get(key); return e && !e.failed ? touch(key) : null }
   // Cuánto lleva bajado y si YouTube la cortó (para pasar a la siguiente justo donde se acaba)
-  const state = key => { const e = all.get(key); return e ? { have: e.have, total: e.total, failed: e.failed, cut: !!e.cut } : null }
+  const state = key => { const e = all.get(key); return e ? { have: e.have, total: e.total, failed: e.failed, cut: !!e.cut, reason: e.reason || null } : null }
   return { open, get, respond, state, size: () => all.size }
 }
 
-module.exports = { createNetCache, fetchRange }
+module.exports = { createNetCache, fetchRange, stillValid }

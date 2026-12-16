@@ -602,6 +602,30 @@ html.mobile .lyr-stage .lyrics-inner { padding: 12px 24px 40vh; text-align: left
 .lyric-line.cur { color: #fff; }
 .lyric-line.plain { color: #fff; cursor: text; user-select: text; }
 .no-lyrics { font-size: 28px; font-weight: 700; color: rgba(255,255,255,.9); padding-top: 18vh; }
+  background: rgba(0,0,0,.35); color: #fff; transition: transform .1s, background .1s; }
+.lyr-edit { align-self: flex-start; margin-top: 18px; height: 34px; padding: 0 16px; border-radius: 34px; font-size: 14px; font-weight: 700;
+  background: rgba(0,0,0,.3); color: rgba(255,255,255,.9); transition: transform .1s, background .1s; }
+.lyr-edit:hover { background: rgba(0,0,0,.5); transform: scale(1.04); }
+.lyric-edit-end { display: inline-block; margin: 32px 12px 0; font-size: 15px; font-weight: 700; color: rgba(255,255,255,.75); }
+.lyric-edit-end:hover { color: #fff; text-decoration: underline; }
+.lyr-modal { max-width: 640px; }
+.lyr-q { display: flex; gap: 8px; }
+.lyr-q input:first-child { flex: 1.4; }
+.lyr-q input:last-child { flex: 1; }
+.lyr-results { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.lyr-result { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 4px; text-align: left; color: var(--white); }
+.lyr-result:hover { background: rgba(255,255,255,.08); }
+.lyr-result.sel { background: rgba(255,255,255,.14); }
+.lyr-result span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lyr-result b, .lyr-result small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lyr-result small { color: var(--t2); font-size: 13px; }
+.lyr-result em { font-style: normal; font-size: 12px; color: var(--t2); flex-shrink: 0; }
+.lyr-result em.sync { color: var(--accent); font-weight: 700; }
+.lyr-text { height: 200px; padding: 10px 14px; resize: vertical; line-height: 1.5; font-size: 14px; }
+.lyr-remove { color: #f15e6c; }
+.lyr-gen { margin-right: auto; color: var(--white); }
+.lyr-gen-pill { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 5; padding: 8px 18px; border-radius: 20px;
+  background: rgba(0,0,0,.6); color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; pointer-events: none; }
 .no-lyrics small { display: block; font-size: 16px; font-weight: 400; color: rgba(255,255,255,.7); margin-top: 12px; }
 
 /* ── Panel derecho ── */

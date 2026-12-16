@@ -8,6 +8,8 @@ const createMusicInfo = require('./musicinfo')
 const createInternet = require('./internet')
 const createArtistInfo = require('./artist-info')
 const createCoversHd = require('./covers-hd')
+const { Worker } = require('worker_threads')
+const { buildLrc } = require('./lyrics-gen')
 
 const MUSIC_DIR = app.getPath('music')
 const CACHE_PATH = path.join(app.getPath('userData'), 'music-cache.json')
@@ -203,6 +205,8 @@ function toJpeg(buf, max) {
 
 // Descargada de internet: título, artista, álbum, carátula y letra guardados al bajarla
 function withNetMeta(filePath, m) {
+  const mine = internet.myLyrics(filePath)   // la letra que pusiste tú va antes que la del archivo
+  if (mine) m.lyrics = mine
   const d = internet.metaFor(filePath)
   if (!d) return m
   Object.assign(m, { title: d.title || m.title, artist: d.artist || m.artist, album: d.album || m.album })
@@ -361,6 +365,44 @@ ipcMain.handle('net-state',    (_, id, quality) => internet.state(String(id), qu
 ipcMain.handle('net-stream',   wrap((id, quality) => internet.stream(id, quality)))
 ipcMain.handle('net-download', wrap(song => internet.download(song)))
 ipcMain.handle('net-lyrics',   wrap(song => internet.lyrics(song)))
+ipcMain.handle('lyrics-find',  wrap(q => internet.findLyrics(q)))
+// ── Letra generada con Whisper (como subtítulos) ──
+// La ventana decodifica el audio (16 kHz, mono) y lo manda; Whisper corre en otro hilo que se cierra al
+// terminar (usa ~1.3 GB de RAM). Si la canción ya tiene letra sin tiempos, sólo se le ponen los tiempos.
+// Queda guardada como letra tuya (la puedes corregir con "Cambiar letra"). Una a la vez.
+let lyricsGenFor = null
+ipcMain.handle('lyrics-generate', wrap(async (songPath, pcm, plain) => {
+  if (lyricsGenFor) throw new Error('ya se está generando la letra de otra canción')
+  if (!(pcm instanceof Float32Array) || pcm.length < 16000 * 5) throw new Error('no se pudo leer el audio')
+  lyricsGenFor = String(songPath)
+  const w = new Worker(path.join(__dirname, 'whisper-worker.js'), { workerData: { cacheDir: path.join(app.getPath('userData'), 'whisper') } })
+  try {
+    const words = await new Promise((ok, bad) => {
+      w.on('message', m => {
+        if (m.type === 'progress') toRenderer('lyrics-gen-progress', { path: lyricsGenFor, stage: m.stage, pct: m.pct })
+        else if (m.type === 'done') ok(m.words)
+        else bad(new Error(m.error))
+      })
+      w.on('error', bad)
+      w.on('exit', code => bad(new Error('Whisper se cerró (' + code + ')')))
+      w.postMessage({ pcm })
+    })
+    const lrc = buildLrc(words, plain)
+    if (!lrc) throw new Error('no se oyó letra en la canción')
+    return internet.setMyLyrics(lyricsGenFor, lrc)
+  } finally {
+    lyricsGenFor = null
+    w.terminate()
+  }
+}))
+// Los bytes de un archivo de audio de tu música (para decodificarlo en la ventana)
+ipcMain.handle('read-audio', wrap(async filePath => {
+  const f = String(filePath)
+  if (!AUDIO_EXT.test(f) || !path.isAbsolute(f)) throw new Error('no es un archivo de audio')
+  return fs.promises.readFile(f)
+}))
+ipcMain.handle('lyrics-mine',  (_, songPath) => internet.myLyrics(String(songPath)))
+ipcMain.handle('lyrics-set',   wrap(async (songPath, text) => internet.setMyLyrics(String(songPath), text)))
 ipcMain.handle('net-catalog',  () => internet.catalog())
 ipcMain.handle('net-catalog-save', (_, cat) => internet.saveCatalog(cat))
 ipcMain.handle('artist-info',  (_, name) => artistInfo.get(name))

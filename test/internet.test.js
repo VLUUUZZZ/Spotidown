@@ -109,9 +109,190 @@ test('el cliente que funcionó va primero la siguiente vez', async () => {
     return client === 'IOS' ? { streaming_data: { adaptive_formats: [fmt(128, 'audio/mp4', `http://127.0.0.1:${srv.address().port}/a`)] } } : { playability_status: { status: 'ERROR' } } } }
   const { net } = setup(tube)
   await net.stream('idididid001', 'normal')
-  assert.deepEqual(asked, ['ANDROID_VR', 'IOS'])
+  assert.deepEqual(asked, ['VISIONOS', 'IOS'])
   asked.length = 0
   await net.stream('idididid002', 'normal')
   assert.deepEqual(asked, ['IOS'])   // ya no se gasta una petición en el que no sirvió
   srv.closeAllConnections(); srv.close()
 })
+
+// ── PO token ──────────────────────────────────────────────────────────────────
+// Servidor como googlevideo: la sesión 1 (token en el que YouTube no confía) sólo entrega el primer MiB
+// y luego 403 con la dirección vigente; la sesión 2 entrega todo
+function tokenWorld({ renewOk = true } = {}) {
+  const data = Buffer.from(Array.from({ length: 5 * 1024 * 1024 }, (_, i) => (i * 31 + (i >> 10)) & 255))
+  const MiB = 1024 * 1024
+  const seen = []
+  const srv = http.createServer((q, s) => {
+    const u = new URL(q.url, 'http://x')
+    const [, a, b] = /bytes=(\d+)-(\d+)/.exec(q.headers.range)
+    seen.push({ pot: u.searchParams.get('pot'), from: +a })
+    if (u.searchParams.get('pot') === 'sesion-1' && +a >= MiB) { s.writeHead(403); return s.end() }
+    const end = Math.min(+b, data.length - 1)
+    s.writeHead(206, { 'content-type': 'audio/mp4', 'content-range': `bytes ${a}-${end}/${data.length}` })
+    s.end(data.subarray(+a, end + 1))
+  })
+  let n = 1
+  const calls = { renew: 0, connect: 0, mint: [], info: [] }
+  const poToken = {
+    get: async () => ({ visitorData: 'vd', session: 'sesion-' + n }),
+    renew: async () => { calls.renew++; if (!renewOk) return false; n++; return true },
+    mint: async id => { calls.mint.push(id); return 'video-' + id + '-' + n },
+    valid: () => true, until: () => Date.now() + 3600e3,
+  }
+  return new Promise(ok => srv.listen(0, '127.0.0.1', () => {
+    const base = `http://127.0.0.1:${srv.address().port}`
+    const exp = Math.floor(Date.now() / 1000) + 6 * 3600
+    const connect = async tokens => {
+      calls.connect++
+      const t = await tokens.get()
+      return { session: { po_token: t.session }, getBasicInfo: async (id, o) => { calls.info.push(o)
+        return { streaming_data: { adaptive_formats: [fmt(128, 'audio/mp4; codecs="mp4a.40.2"', `${base}/a?expire=${exp}`)] } } } }
+    }
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'inet-'))
+    const dir = path.join(root, 'datos'), musicDir = path.join(root, 'musica')
+    fs.mkdirSync(dir)
+    fs.writeFileSync(path.join(dir, 'net-lyrics.json'), JSON.stringify({ 'yt:idididid001': '' }))
+    const net = createInternet({ dir, musicDir, connect, poToken, cacheOptions: { retryMs: 10 } })
+    ok({ net, data, seen, calls, dir, musicDir, close: () => { srv.closeAllConnections(); srv.close() } })
+  }))
+}
+
+test('PO token: va el del video al pedir los datos y el de la sesión en la dirección del audio', async () => {
+  const w = await tokenWorld()
+  await net_stream_all(w)
+  assert.equal(w.calls.info[0].client, 'VISIONOS')
+  assert.equal(w.calls.info[0].po_token, 'video-idididid001-1')
+  assert.equal(w.seen[0].pot, 'sesion-1')
+  w.close()
+})
+
+async function net_stream_all(w) {
+  const r = await w.net.stream('idididid001', 'normal')
+  const res = await w.net.handle(new Request(r.url, { headers: { range: 'bytes=0-' } }))
+  return Buffer.from(await res.arrayBuffer())
+}
+
+test('PO token rechazado al escuchar: sesión nueva y la canción sigue completa', async () => {
+  const w = await tokenWorld()
+  assert.ok((await net_stream_all(w)).equals(w.data))
+  assert.equal(w.calls.renew, 1)
+  assert.equal(w.calls.connect, 2)   // la sesión de YouTube se abrió otra vez con el token nuevo
+  assert.ok(w.seen.some(x => x.pot === 'sesion-2' && x.from === 1024 * 1024))   // sigue donde se cortó
+  assert.deepEqual(w.net.state('idididid001', 'normal'), { have: w.data.length, total: w.data.length, failed: false, cut: false, reason: null })
+  const log = fs.readFileSync(path.join(w.dir, 'net-errors.log'), 'utf8')
+  assert.match(log, /rechazo: la dirección todavía valía/)
+  assert.match(log, /sesión nueva: rechazo al escuchar idididid001/)
+  w.close()
+})
+
+test('PO token rechazado y sin poder renovar: la interfaz se entera de que fue un rechazo', async () => {
+  const w = await tokenWorld({ renewOk: false })
+  await assert.rejects(net_stream_all(w))
+  const st = w.net.state('idididid001', 'normal')
+  assert.equal(st.cut, true)
+  assert.equal(st.reason, 'rechazo')
+  assert.equal(st.have, 1024 * 1024)
+  w.close()
+})
+
+test('PO token rechazado al descargar: sesión nueva, vuelve a empezar y el archivo queda completo', async () => {
+  const w = await tokenWorld()
+  const song = { id: 'idididid001', path: 'yt:idididid001', title: 'Uno', artist: 'A' }
+  const r = await w.net.download(song)
+  assert.ok(fs.readFileSync(r.path).equals(w.data))
+  assert.equal(w.calls.renew, 1)
+  assert.deepEqual(fs.readdirSync(path.join(w.musicDir, 'Spotidown')).filter(f => f.startsWith('.')), [])
+  w.close()
+})
+
+test('PO token rechazado al descargar sin poder renovar: error con motivo y nada a medias', async () => {
+  const w = await tokenWorld({ renewOk: false })
+  const song = { id: 'idididid001', path: 'yt:idididid001', title: 'Uno', artist: 'A' }
+  await assert.rejects(w.net.download(song), e => e.reason === 'rechazo' && /http 403/.test(e.message))
+  assert.deepEqual(fs.readdirSync(path.join(w.musicDir, 'Spotidown')), [])
+  w.close()
+})
+
+// ── Letras ───────────────────────────────────────────────────────────────────
+// lrclib simulado: se cambia fetch sólo para las direcciones de lrclib
+function withLrclib(handler, fn) {
+  const real = global.fetch
+  const asked = []
+  global.fetch = async (url, o) => {
+    const u = new URL(String(url))
+    if (u.hostname !== 'lrclib.net') return real(url, o)
+    asked.push(Object.fromEntries(u.searchParams))
+    const { status = 200, body = [] } = handler(Object.fromEntries(u.searchParams), asked.length) || {}
+    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  }
+  return Promise.resolve(fn(asked)).finally(() => { global.fetch = real })
+}
+const hit = (o = {}) => ({ id: 1, trackName: 'Ella', artistName: 'Peso', albumName: 'G', duration: 200, plainLyrics: 'hola\nadiós', syncedLyrics: null, ...o })
+
+test('letra: con un título con basura ("Video Oficial") la busca limpia, y si no sale, por texto libre', () => withLrclib(
+  q => (q.q ? { body: [hit({ syncedLyrics: '[00:01.00]hola' })] } : { body: [] }),
+  async asked => {
+    const { net } = setup({})
+    const lrc = await net.lyrics({ path: '/m/a.mp3', title: 'Ella (Video Oficial)', artist: 'Peso', duration: 201 })
+    assert.equal(lrc, '[00:01.00]hola')
+    assert.deepEqual(asked[0], { track_name: 'Ella', artist_name: 'Peso' })
+    assert.deepEqual(asked[1], { q: 'Peso Ella' })
+    await net.lyrics({ path: '/m/a.mp3', title: 'Ella', artist: 'Peso', duration: 201 })
+    assert.equal(asked.length, 2)   // ya guardada: no se vuelve a pedir
+  }))
+
+test('letra: si lrclib falla no se guarda "sin letra" (se reintenta la próxima vez)', () => withLrclib(
+  (q, n) => (n === 1 ? { status: 500 } : { body: [hit()] }),
+  async () => {
+    const { net } = setup({})
+    const song = { path: '/m/b.mp3', title: 'Ella', artist: 'Peso', duration: 200 }
+    assert.equal(await net.lyrics(song), null)
+    assert.equal(await net.lyrics(song), 'hola\nadiós')
+  }))
+
+test('letra tuya: va antes que todo, se guarda entre sesiones y quitarla regresa la de siempre', () => withLrclib(
+  () => ({ body: [hit()] }),
+  async asked => {
+    const { net, dir, musicDir } = setup({})
+    const song = { path: '/m/c.mp3', title: 'Ella', artist: 'Peso', duration: 200 }
+    assert.equal(net.setMyLyrics(song.path, '  mía\r\nlínea 2  '), 'mía\nlínea 2')
+    assert.equal(await net.lyrics(song), 'mía\nlínea 2')
+    assert.equal(asked.length, 0)
+    const net2 = createInternet({ dir, musicDir, connect: async () => ({}) })
+    assert.equal(net2.myLyrics(song.path), 'mía\nlínea 2')
+    assert.equal(net2.setMyLyrics(song.path, '   '), null)
+    assert.equal(net2.myLyrics(song.path), null)
+    assert.equal(await net2.lyrics(song), 'hola\nadiós')
+  }))
+
+test('letra: con varios artistas también prueba sólo con el primero', () => withLrclib(
+  q => (q.artist_name === 'Natanael Cano' ? { body: [hit({ duration: 336, syncedLyrics: '[00:02.00]olivia' })] } : { body: [] }),
+  async asked => {
+    const { net } = setup({})
+    const lrc = await net.lyrics({ path: 'yt:x', title: 'OLIVIA LA FLAKA', artist: 'Natanael Cano, Tito Double P, Victor Mendivil, Ovi', duration: 336 })
+    assert.equal(lrc, '[00:02.00]olivia')
+    assert.deepEqual(asked.map(a => a.artist_name), ['Natanael Cano, Tito Double P, Victor Mendivil, Ovi', 'Natanael Cano'])
+  }))
+
+test('letra: las que quedaron sin letra con la búsqueda vieja se buscan otra vez (una sola vez)', () => withLrclib(
+  () => ({ body: [hit()] }),
+  async asked => {
+    const { dir, musicDir } = setup({})
+    fs.writeFileSync(path.join(dir, 'net-lyrics.json'), JSON.stringify({ 'yt:a': null, 'yt:b': 'vieja' }))
+    const net = createInternet({ dir, musicDir, connect: async () => ({}) })
+    assert.equal(await net.lyrics({ path: 'yt:b', title: 'B', duration: 200 }), 'vieja')
+    assert.equal(await net.lyrics({ path: 'yt:a', title: 'Ella', artist: 'Peso', duration: 200 }), 'hola\nadiós')
+    assert.equal(asked.length, 1)
+  }))
+
+test('buscar letras a mano: sin vacías, las de duración parecida primero y con la sincronizada marcada', () => withLrclib(
+  () => ({ body: [hit({ id: 1, duration: 300 }), hit({ id: 2, duration: 201, syncedLyrics: '[00:01.00]x' }), hit({ id: 3, plainLyrics: null })] }),
+  async asked => {
+    const { net } = setup({})
+    const list = await net.findLyrics({ title: 'Ella (Audio)', artist: 'Peso, Otro', duration: 200 })
+    assert.deepEqual(asked[0], { q: 'Peso Ella' })
+    assert.deepEqual(list.map(r => [r.id, r.synced]), [[2, true], [1, false]])
+    assert.equal(list[0].text, '[00:01.00]x')
+    assert.deepEqual(await net.findLyrics({ title: ' ', artist: '' }), [])
+  }))

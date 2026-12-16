@@ -1195,6 +1195,8 @@ function netErrText(e) {
   if (until) return `YouTube está en pausa hasta las ${until[1]}`
   if (netBotBlock(m)) return 'YouTube pide confirmar que no eres un bot'
   if (/http 40[34]|http 410/.test(m)) return 'YouTube no dejó bajarla completa'
+  if (/respuesta mala/.test(m)) return 'YouTube mandó pedazos que no cuadran'
+  if (/cambió de tamaño/.test(m)) return 'El audio cambió a media descarga'
   if (/tardó|timeout|aborted/i.test(m)) return 'Tardó demasiado en contestar'
   if (/fetch failed|network|sin datos|ENOTFOUND|ECONN/i.test(m)) return 'Sin conexión a internet'
   return 'Algo falló con YouTube'
@@ -1318,7 +1320,7 @@ function buildHome() {
     ...(recents.length ? recents : allSongs).slice(0, 5).map(s => ({
       title: s.title, song: s,
       open: () => navigate({ name: 'album', key: albumKey(s) }),
-      play: () => playList(allSongs, allSongs.indexOf(s), SONGS_CTX),
+      play: () => playInLibrary(s),
     })),
   ]
 
@@ -2562,6 +2564,15 @@ function playList(songs, idx, ctx) {
   loadAndPlay(idx)
 }
 
+// Una canción dentro de toda tu biblioteca. Las de internet que sólo escuchaste (sin guardarlas) no
+// están en ella: indexOf daba -1 y sonaba la primera de la biblioteca en su lugar. Ésas suenan solas
+// y al terminar sigue la reproducción automática (como desde la búsqueda)
+function playInLibrary(s) {
+  const i = allSongs.indexOf(s)
+  if (i >= 0) playList(allSongs, i, SONGS_CTX)
+  else playList([s], 0, { key: 'song:' + s.path, title: s.title })
+}
+
 function playFromView(i) {
   const s = viewSongs[i]
   if (!s) return
@@ -2600,13 +2611,15 @@ function loadAndPlay(idx) {
   if (song.metaLoaded) {
     setCover(song.cover)
     buildLyrics(song.lyrics)
+    if (!song.lyrics && !song.online) fetchLyricsFor(song)
   } else if (song.online) {
     // De internet: la carátula ya viene; la letra se pide a lrclib
     setCover(song.cover)
-    buildLyrics('')
+    buildLyrics('', { loading: true })
     api.netLyrics(song).then(lrc => {
       Object.assign(song, { lyrics: lrc || '', metaLoaded: lrc != null })
       if (song === currentSong) buildLyrics(lrc || '')
+      if (!lrc) autoGenerateLyrics(song)
     }).catch(() => {})
   } else {
     setCover(null)
@@ -2618,6 +2631,7 @@ function loadAndPlay(idx) {
       updateNowPlaying(song)
       setCover(meta.cover)
       buildLyrics(meta.lyrics)
+      if (!meta.lyrics) fetchLyricsFor(song)
       $('t-tot').textContent = fmtTime(getDur())
     }).catch(() => {})
   }
@@ -2719,34 +2733,39 @@ async function netCutState(song) {
   const st = await api.netState(song.id).catch(() => null)
   return st?.cut && st.total ? st : null
 }
-function netCutSkip(song) {
+// Por qué se cortó (reason de net-cache): rechazo del PO token o dirección caducada sin reemplazo
+const NET_CUT_WHY = {
+  rechazo:  'YouTube no aceptó la verificación de la app ni con una sesión nueva; sólo deja oír el principio.',
+  caducada: 'El enlace de YouTube caducó y no se pudo sacar otro.',
+}
+function netCutSkip(song, reason) {
   if (song !== currentSong) return
   netCut = null
   netRetry = null
   if (Date.now() - netCutNoticeAt > 10 * 60000) {
     netCutNoticeAt = Date.now()
-    notify('YouTube cortó la canción', 'Desde tu conexión sólo deja oír el principio. Sigo con la siguiente.', 'err')
+    notify('YouTube cortó la canción', `${NET_CUT_WHY[reason] || 'Desde tu conexión sólo deja oír el principio.'} Sigo con la siguiente.`, 'err')
   }
   nextSong()
 }
 audio.addEventListener('timeupdate', async () => {
   const s = currentSong
   if (!s?.online) return
-  if (netCut?.path === s.path) { if (audio.currentTime >= netCut.at) netCutSkip(s); return }
+  if (netCut?.path === s.path) { if (audio.currentTime >= netCut.at) netCutSkip(s, netCut.reason); return }
   if (Date.now() - netCutCheckAt < 2000) return
   netCutCheckAt = Date.now()
   const st = await netCutState(s)
   if (!st || s !== currentSong) return
   const dur = isFinite(audio.duration) && audio.duration > 0 ? audio.duration : s.duration || 0
   // donde se acaba lo bajado, un poco antes para no cortar a media palabra
-  if (dur) netCut = { path: s.path, at: Math.max(1, dur * st.have / st.total - 1.5) }
+  if (dur) netCut = { path: s.path, at: Math.max(1, dur * st.have / st.total - 1.5), reason: st.reason }
 })
 
 function netFailed(song, err) {
   if (song !== currentSong) return
   if (netBotBlock(err)) { netBlocked(song, err); return }
   // ya se sabe que YouTube la cortó: reintentar no sirve
-  if (netCut?.path === song.path) { netCutSkip(song); return }
+  if (netCut?.path === song.path) { netCutSkip(song, netCut.reason); return }
   netStreamCache.delete(song.id)   // el enlace guardado pudo caducar: el reintento pide uno nuevo
   // primera falla: se anota dónde iba y desde cuándo; luego reintentos cada 3 s
   if (!netRetry || netRetry.path !== song.path) netRetry = { path: song.path, at: audio.currentTime || 0, since: Date.now() }
@@ -3230,7 +3249,7 @@ $('stats').addEventListener('click', e => {
   const col = e.target.closest('.st-col')
   if (col) { const tip = col.closest('.st-sec, .st-card').querySelector('.st-tip'); if (tip) tip.textContent = col.dataset.tip; else col.closest('.st-card').querySelector('b').title = col.dataset.tip; return }
   const play = e.target.closest('[data-play]')
-  if (play) { const s = songByPath.get(play.dataset.play); if (s) playList(allSongs, allSongs.indexOf(s), SONGS_CTX); return }
+  if (play) { const s = songByPath.get(play.dataset.play); if (s) playInLibrary(s); return }
   const ar = e.target.closest('[data-artist-go]')
   if (ar) { navigate({ name: 'artist', key: ar.dataset.artistGo }); return }
   const ge = e.target.closest('[data-genre-go]')
@@ -4955,7 +4974,7 @@ function parseLrc(text) {
   return lines.sort((a, b) => a.time - b.time)
 }
 
-function buildLyrics(raw) {
+function buildLyrics(raw, { loading = false } = {}) {
   const inner = $('lyrics-inner')
   inner.innerHTML = ''
   $('lyrics-scroll').scrollTop = 0   // la letra nueva empieza arriba aunque la anterior estuviera abajo
@@ -4964,10 +4983,36 @@ function buildLyrics(raw) {
 
   const text = (typeof raw === 'string' ? raw : '').trim()
 
+  $('lyr-edit').hidden = !text
   if (!text) {
     $('np-lyrics').hidden = true
-    inner.innerHTML = '<div class="no-lyrics">Esta canción no tiene letra.<small>Sólo se muestran letras incrustadas en el MP3 (USLT / LRC).</small></div>'
+    if (loading) { inner.innerHTML = '<div class="no-lyrics">Buscando la letra…</div>'; return }
+    if (lyrGen && lyrGen.song === currentSong) {
+      inner.innerHTML = '<div class="no-lyrics">Generando la letra…<small>Whisper está escuchando la canción; aparece aquí en cuanto termine.</small></div>'
+      return
+    }
+    const why = !currentSong ? ''
+      : lyrGenNone.has(currentSong.path) ? 'No se oye que canten: parece instrumental.'
+      : currentSong.lyricsWaiting && lyrGen ? `La genero en cuanto termine la de «${esc(lyrGen.song.title)}».` : ''
+    inner.innerHTML = `<div class="no-lyrics">Esta canción no tiene letra.${why ? `<small>${why}</small>` : ''}</div>`
     return
+  }
+  const editEnd = () => {
+    const wrap = document.createElement('div')
+    const b = document.createElement('button')
+    b.className = 'lyric-edit-end'
+    b.textContent = 'Cambiar letra'
+    b.addEventListener('click', () => openLyricsEditor(currentSong, 'find'))
+    wrap.appendChild(b)
+    // letra sin tiempos: Whisper le pone los tiempos (se va pintando con la canción)
+    if (!lyricLines.length) {
+      const g = document.createElement('button')
+      g.className = 'lyric-edit-end'
+      g.textContent = 'Sincronizar con la canción'
+      g.addEventListener('click', () => generateLyrics(currentSong, text))
+      wrap.appendChild(g)
+    }
+    inner.appendChild(wrap)
   }
 
   lyricLines = parseLrc(text)
@@ -4986,6 +5031,7 @@ function buildLyrics(raw) {
       d.textContent = t
       inner.appendChild(d)
     })
+    editEnd()
     return
   }
 
@@ -4998,7 +5044,203 @@ function buildLyrics(raw) {
     inner.appendChild(d)
     l.el = d
   }
+  editEnd()
 }
+
+// Canción de tu carpeta sin letra en el archivo: se busca en lrclib (una vez por canción; lo que
+// encuentra, o que no hay, queda guardado y no se vuelve a pedir)
+function fetchLyricsFor(song) {
+  if (!song || song.online || !api.netLyrics) return
+  if (song.lyricsTried) { if (!song.lyrics) autoGenerateLyrics(song); return }   // ya se buscó y no estaba
+  song.lyricsTried = true
+  if (song === currentSong) buildLyrics('', { loading: true })
+  api.netLyrics(song).then(lrc => {
+    if (lrc) song.lyrics = lrc
+    if (song === currentSong) buildLyrics(song.lyrics || '')
+    if (!lrc) autoGenerateLyrics(song)
+  }).catch(() => { if (song === currentSong) buildLyrics(song.lyrics || '') })
+}
+
+// ── Poner la letra a mano ─────────────────────────────────────────────────────
+// Se busca en lrclib mientras escribes (sin botón) y se escoge una, o se pega. Se guarda aparte
+// (my-lyrics.json): tus archivos de música no se tocan
+let lyrEdit = null
+async function openLyricsEditor(song, mode = 'find') {
+  if (!song) return
+  lyrEdit = { song, seq: 0, timer: 0 }
+  $('lyr-modal-title').textContent = 'Letra de ' + (song.title || 'esta canción')
+  $('lyr-q-title').value = song.title || ''
+  $('lyr-q-artist').value = song.artist || ''
+  $('lyr-results').innerHTML = ''
+  $('lyr-msg').textContent = ''
+  $('lyr-msg').classList.remove('err')
+  const mine = await api.myLyrics(song.path).catch(() => null)
+  $('lyr-text').value = mine || song.lyrics || ''
+  $('lyr-remove').hidden = !mine
+  $('lyr-modal').hidden = false
+  ;(mode === 'write' ? $('lyr-text') : $('lyr-q-title')).focus()
+  lyricsSearch()
+}
+function closeLyricsEditor() {
+  if (lyrEdit) clearTimeout(lyrEdit.timer)
+  lyrEdit = null
+  $('lyr-modal').hidden = true
+}
+async function lyricsSearch() {
+  const ed = lyrEdit
+  if (!ed) return
+  const seq = ++ed.seq
+  const title = $('lyr-q-title').value.trim(), artist = $('lyr-q-artist').value.trim()
+  const msg = $('lyr-msg'), box = $('lyr-results')
+  msg.classList.remove('err')
+  if (!title && !artist) { msg.textContent = ''; box.innerHTML = ''; return }
+  msg.textContent = 'Buscando…'
+  let list
+  try { list = await api.findLyrics({ title, artist, duration: ed.song.duration || getDurOf(ed.song) }) }
+  catch (e) {
+    if (lyrEdit !== ed || seq !== ed.seq) return
+    msg.textContent = 'No se pudo buscar: ' + (/fetch failed|ENOTFOUND|no contestó/i.test(e.message) ? 'sin conexión' : e.message)
+    msg.classList.add('err')
+    return
+  }
+  if (lyrEdit !== ed || seq !== ed.seq) return   // ya se escribió otra cosa
+  msg.textContent = list.length ? 'Escoge una (las de duración parecida van primero):' : 'No encontré nada con eso. Prueba con otro nombre o pégala abajo.'
+  box.innerHTML = ''
+  for (const r of list) {
+    const b = document.createElement('button')
+    b.className = 'lyr-result'
+    b.innerHTML = `<span><b>${esc(r.title)}</b><small>${esc([r.artist, r.album].filter(Boolean).join(' · '))}</small></span>
+      <em>${r.duration ? fmtTime(r.duration) : ''}</em><em class="${r.synced ? 'sync' : ''}">${r.synced ? 'Sincronizada' : 'Sólo texto'}</em>`
+    b.addEventListener('click', () => {
+      for (const x of box.children) x.classList.toggle('sel', x === b)
+      $('lyr-text').value = r.text
+    })
+    box.appendChild(b)
+  }
+}
+const getDurOf = song => (song === currentSong && isFinite(audio.duration) ? audio.duration : 0)
+for (const id of ['lyr-q-title', 'lyr-q-artist']) {
+  $(id).addEventListener('input', () => {
+    if (!lyrEdit) return
+    clearTimeout(lyrEdit.timer)
+    lyrEdit.timer = setTimeout(lyricsSearch, 450)
+  })
+}
+// Muestra la letra que le quedó a la canción (la tuya, o si la quitaste, la de siempre)
+async function applyLyrics(song, text) {
+  song.lyrics = text || ''
+  if (!text) {
+    song.lyricsTried = false
+    if (song.online) song.lyrics = (await api.netLyrics(song).catch(() => null)) || ''
+    else {
+      const meta = await api.readMeta(song.path).catch(() => null)
+      song.lyrics = meta?.lyrics || ''
+    }
+  }
+  if (song === currentSong) {
+    buildLyrics(song.lyrics)
+    if (!song.lyrics) fetchLyricsFor(song)
+  }
+}
+async function saveLyrics(text) {
+  const ed = lyrEdit
+  if (!ed) return
+  $('lyr-save').disabled = true
+  try {
+    const saved = await api.setLyrics(ed.song.path, text)
+    closeLyricsEditor()
+    await applyLyrics(ed.song, saved)
+    notify(saved ? 'Letra guardada' : 'Letra quitada', ed.song.title || '')
+  } catch (e) {
+    $('lyr-msg').textContent = 'No se pudo guardar: ' + e.message
+    $('lyr-msg').classList.add('err')
+  } finally { $('lyr-save').disabled = false }
+}
+// ── Generar la letra con Whisper (como subtítulos) ──
+// plain: la letra sin tiempos que ya hay (sólo se le ponen los tiempos), o '' para escribirla desde cero
+let lyrGen = null   // { song, stage, pct }
+function showGenPill() {
+  const pill = $('lyr-gen-pill')
+  if (!lyrGen) { pill.hidden = true; return }
+  const { stage, pct, plain } = lyrGen
+  pill.textContent = stage === 'model' ? `Preparando el modelo de voz (la primera vez se baja, ~240 MB)… ${pct}%`
+    : stage === 'read' ? 'Leyendo el audio…'
+    : `${plain ? 'Sincronizando' : 'Escuchando la letra de'} «${lyrGen.song.title}»… ${pct || 0}%`
+  pill.hidden = false
+}
+api.onLyricsGenProgress?.(d => { if (lyrGen && d.path === lyrGen.song.path) { lyrGen.stage = d.stage; lyrGen.pct = d.pct; showGenPill() } })
+// El audio de la canción a 16 kHz mono (lo que oye Whisper), decodificado por el navegador
+async function songPcm(song) {
+  let bytes
+  if (song.online) {
+    const r = await netStreamFor(song)
+    bytes = await (await fetch(r.url)).arrayBuffer()   // spotidown://net/…: espera a que esté completa
+  } else {
+    const b = await api.readAudio(song.path)
+    bytes = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)
+  }
+  const buf = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(bytes)
+  const pcm = new Float32Array(buf.length)
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const ch = buf.getChannelData(c)
+    for (let i = 0; i < ch.length; i++) pcm[i] += ch[i] / buf.numberOfChannels
+  }
+  return pcm
+}
+// Las que Whisper escuchó y no tenían voz (instrumentales): no se vuelven a intentar
+const lyrGenNone = new Set(JSON.parse(localStorage.getItem('sd.lyrGenNone') || '[]'))
+// Sin letra en ningún lado: se genera sola mientras suena (una a la vez; si ya hay otra en camino, esta
+// se genera la próxima vez que suene)
+function autoGenerateLyrics(song) {
+  if (!song || song !== currentSong || song.lyrics || lyrGenNone.has(song.path)) return
+  if (lyrGen) { song.lyricsWaiting = true; if (song !== lyrGen.song) buildLyrics(''); return }   // en cuanto termine la otra
+  song.lyricsWaiting = false
+  generateLyrics(song, '', { auto: true })
+}
+async function generateLyrics(song, plain, { auto = false } = {}) {
+  if (!song || !api.generateLyrics) return
+  if (lyrGen) { if (!auto) notify('Ya estoy generando una letra', `Espera a que termine «${lyrGen.song.title}».`, 'err'); return }
+  plain = String(plain || '').trim()
+  lyrGen = { song, stage: 'read', pct: 0, plain: !!plain }
+  showGenPill()
+  if (song === currentSong) {
+    if (!song.lyrics) buildLyrics('')   // "Generando la letra…"
+    if (!auto && view.name !== 'lyrics') navigate({ name: 'lyrics' })
+  }
+  try {
+    const pcm = await songPcm(song)
+    const lrc = await api.generateLyrics(song.path, pcm, plain)
+    song.lyrics = lrc || ''
+    lyrGen = null
+    if (song === currentSong) buildLyrics(song.lyrics)
+    if (!auto) notify(plain ? 'Letra sincronizada' : 'Letra generada',
+      plain ? `«${song.title}» ya se va pintando con la canción.` : `«${song.title}»: la escribió Whisper y puede tener errores; corrígela con "Cambiar letra".`)
+  } catch (e) {
+    lyrGen = null
+    if (/no se oyó letra/.test(e.message)) {
+      lyrGenNone.add(song.path)
+      localStorage.setItem('sd.lyrGenNone', JSON.stringify([...lyrGenNone]))
+    } else if (!auto) notify('No se pudo generar la letra', `${song.title}: ${e.message}.`, 'err')
+    else console.warn('letra automática:', song.title, e.message)
+    if (song === currentSong && !song.lyrics) buildLyrics('')
+  } finally {
+    lyrGen = null
+    showGenPill()
+    // la que está sonando esperaba su turno
+    if (currentSong?.lyricsWaiting && currentSong !== song) autoGenerateLyrics(currentSong)
+  }
+}
+$('lyr-gen').addEventListener('click', () => {
+  const song = lyrEdit?.song, text = $('lyr-text').value
+  closeLyricsEditor()
+  // con letra sin tiempos en el cuadro: se sincroniza esa; si ya trae tiempos o está vacío, se escribe
+  generateLyrics(song, /\[\d{1,2}:\d{2}/.test(text) ? '' : text)
+})
+$('lyr-save').addEventListener('click', () => saveLyrics($('lyr-text').value))
+$('lyr-remove').addEventListener('click', () => saveLyrics(''))
+$('lyr-cancel').addEventListener('click', closeLyricsEditor)
+$('lyr-modal').addEventListener('click', e => { if (e.target === $('lyr-modal')) closeLyricsEditor() })
+$('lyr-edit').addEventListener('click', () => openLyricsEditor(currentSong, 'find'))
 
 // Lo que se está oyendo: el sonido sale del motor de audio un poco después de la posición del
 // reproductor (~0.1 s en el celular), y sin esto la letra iba adelantada
@@ -5314,7 +5556,9 @@ async function scanLibraryNow() {
         const meta = await api.readMeta(p)
         const song = songByPath.get(p)
         if (!song) return
+        const found = song.lyrics   // la que ya se encontró en lrclib no se pisa con la vacía del archivo
         Object.assign(song, meta, { mtime, metaLoaded: true })
+        if (!meta.lyrics && found) song.lyrics = found
         cache.songs[p] = {
           title: meta.title, artist: meta.artist,
           album: meta.album, duration: meta.duration, mtime
@@ -5664,13 +5908,15 @@ $('search-clear').addEventListener('click', e => {
 
 // ── Atajos de teclado ─────────────────────────────────────────────────────────
 document.addEventListener('keydown', e => {
+  // con la ventana de la letra abierta los atajos no aplican (ahí se escribe); Escape la cierra
+  if (!$('lyr-modal').hidden) { if (e.key === 'Escape') closeLyricsEditor(); return }
   if (e.ctrlKey && (e.key === 'f' || e.key === 'l' || e.key === 'k')) {
     e.preventDefault()
     $('search').focus()
     $('search').select()
     return
   }
-  if (e.target.tagName === 'INPUT') return
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
   if (e.key === 'Escape' && !ctxMenu.hidden) { closeMenu(); return }
   if (e.key === 'Escape' && !$('settings').hidden) { closeSettings(); return }
 

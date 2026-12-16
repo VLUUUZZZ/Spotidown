@@ -1,7 +1,8 @@
 const fs   = require('fs')
 const path = require('path')
 const Online = require('./online')
-const { createNetCache, fetchRange } = require('./net-cache')
+const { createNetCache, fetchRange, stillValid } = require('./net-cache')
+const createPoToken = require('./potoken')
 
 // Música de internet (YouTube Music) en escritorio: lo que en el celular hace InternetPlugin.java con
 // NewPipeExtractor, aquí con youtubei.js. Buscar canciones y álbumes, las relacionadas de una, el audio
@@ -9,8 +10,10 @@ const { createNetCache, fetchRange } = require('./net-cache')
 // Las canciones salen con la misma forma que en el celular (online.js: toSong), así la interfaz es la misma.
 
 const CHUNK = 2 * 1024 * 1024
-// Se prueban en orden: estos clientes dan la dirección del audio directa (sin descifrar nada)
-const CLIENTS = ['ANDROID_VR', 'IOS', 'VISIONOS', 'ANDROID']
+// Se prueban en orden: estos clientes dan la dirección del audio directa (sin descifrar nada).
+// VISIONOS primero: con PO token es el que entrega la canción completa (IOS y ANDROID_VR, aun con
+// token, se cortan en el primer MiB con 403 en casi todas)
+const CLIENTS = ['VISIONOS', 'IOS', 'ANDROID_VR', 'ANDROID']
 const BOT = /not a bot|LOGIN_REQUIRED|confirm (that )?you/i
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -68,16 +71,33 @@ function safeName(name) {
   return !n ? 'canción' : /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(n) ? n + '_' : n
 }
 
-async function connectYt() {
+// Con PO token: la sesión va con el visitorData al que está atado el token (el de la página de inicio
+// de YouTube). Si no se pudo sacar el token se sigue sin él (como antes) y se vuelve a intentar en 10 min
+async function connectYt(tokens, log = () => {}) {
   const { Innertube } = await import('youtubei.js')
-  return Innertube.create({ lang: 'es', location: 'MX', retrieve_player: false, generate_session_locally: true })
+  const opts = { lang: 'es', location: 'MX', retrieve_player: false }
+  if (tokens) {
+    try {
+      const t = await tokens.get()
+      return await Innertube.create({ ...opts, visitor_data: t.visitorData, po_token: t.session })
+    } catch (e) { log('po token', 'sin token, se sigue sin él: ' + e.message) }
+  }
+  return Innertube.create({ ...opts, generate_session_locally: true })
+}
+// La dirección del audio con el PO token de la sesión (pot), como la pide el reproductor web
+function withPot(url, pot) {
+  if (!pot) return url
+  const u = new URL(url)
+  u.searchParams.set('pot', pot)
+  return u.toString()
 }
 
 // dir: datos de la app; musicDir: tu carpeta de música (las descargas van a musicDir/Spotidown)
-module.exports = function createInternet({ dir, musicDir, connect = connectYt, onProgress = () => {}, cacheOptions }) {
+module.exports = function createInternet({ dir, musicDir, connect = connectYt, poToken, onProgress = () => {}, cacheOptions }) {
   const CATALOG = path.join(dir, 'internet-songs.json')
   const META    = path.join(dir, 'net-meta.json')
   const LYRICS  = path.join(dir, 'net-lyrics.json')
+  const MY_LYRICS = path.join(dir, 'my-lyrics.json')   // las que pusiste tú: van antes que todo
   const COVERS  = path.join(dir, 'covers-net')
   const ERRLOG  = path.join(dir, 'net-errors.log')
   const STATE   = path.join(dir, 'net-state.json')
@@ -94,6 +114,8 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, o
     } catch {}
   }
   const cache   = createNetCache(path.join(dir, 'net-cache'), { ...cacheOptions, log })
+  // PO token sólo con la conexión de verdad (las pruebas traen la suya)
+  const tokens  = poToken !== undefined ? poToken : connect === connectYt ? createPoToken({ log }) : null
 
   // ── El cliente que funcionó la última vez va primero; si YouTube pide verificar que no eres
   // un bot, nada de YouTube por 30 min (insistir sólo alarga el bloqueo). Se guarda entre sesiones ──
@@ -124,12 +146,36 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, o
   }
   const meta    = readJson(META, {})
   const lyricsCache = readJson(LYRICS, {})
+  // Las que quedaron "sin letra" con la búsqueda vieja (sin el paso del primer artista) se buscan otra vez
+  if (lyricsCache.__v !== 2) {
+    for (const k of Object.keys(lyricsCache)) if (!lyricsCache[k]) delete lyricsCache[k]
+    lyricsCache.__v = 2
+  }
+  const myLyrics = readJson(MY_LYRICS, {})
 
-  // La sesión con YouTube se abre hasta la primera vez que se usa; si falla, la siguiente lo intenta otra vez
-  let session = null
+  // La sesión con YouTube se abre hasta la primera vez que se usa; si falla, la siguiente lo intenta otra vez.
+  // Con PO token se abre otra cuando el token va a caducar (o a los 10 min si no se pudo sacar)
+  let session = null, sessionUntil = Infinity
   function yt() {
-    if (!session) { session = connect(); session.catch(() => { session = null }) }
+    if (session && Date.now() > sessionUntil) session = null
+    if (!session) {
+      const s = session = connect(tokens, log)
+      sessionUntil = Infinity
+      s.then(() => { if (tokens && session === s) sessionUntil = tokens.until() || Date.now() + 10 * 60 * 1000 },
+             () => { if (session === s) session = null })
+    }
     return session
+  }
+  // YouTube no aceptó el PO token de esta sesión de BotGuard: una nueva (y la sesión de YouTube con ella).
+  // false si no hay token o ya se renovó demasiadas veces seguidas
+  async function renewSession(why) {
+    if (!tokens) return false
+    log('po token', 'sesión nueva: ' + why)
+    try {
+      if (!(await tokens.renew())) { log('po token', 'demasiadas sesiones nuevas seguidas: se deja de intentar un rato'); return false }
+    } catch (e) { log('po token', 'no se pudo renovar: ' + e.message); return false }
+    session = null
+    return true
   }
 
   // ── Buscar ──────────────────────────────────────────────────────────────────
@@ -175,14 +221,16 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, o
   async function withFormats(id, use) {
     guard()
     const tube = await yt()
+    const pot = tube.session?.po_token   // el de la sesión, para la dirección del audio
+    const po = tokens ? await tokens.mint(id) : null   // el de este video, para pedir sus datos
     let error = null, bot = false
     for (const client of goodClient ? [goodClient, ...CLIENTS.filter(c => c !== goodClient)] : CLIENTS) {
       try {
-        const info = await tube.getBasicInfo(id, { client })
+        const info = await tube.getBasicInfo(id, po ? { client, po_token: po } : { client })
         const ps = info.playability_status
         const formats = audioFormats(info)
         if (!formats.length) throw new Error([ps?.status, ps?.reason].filter(Boolean).join(': ') || 'sin audio')
-        const out = await use(formats, client)
+        const out = await use(formats, client, pot, po)
         if (goodClient !== client) { goodClient = client; saveState() }
         return out
       } catch (e) {
@@ -203,13 +251,19 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, o
     const have = cache.get(key)
     if (have) return Promise.resolve(have)
     if (!opening.has(key)) {
-      opening.set(key, withFormats(id, async (formats, client) => {
+      opening.set(key, withFormats(id, async (formats, client, pot, po) => {
         const f = pick(formats, quality)
-        const refresh = async () => {
-          const info = await (await yt()).getBasicInfo(id, { client })
-          return audioFormats(info).find(x => x.itag === f.itag)?.url || null   // mismo formato: los bytes cuadran
+        // Otra dirección del mismo formato (los bytes cuadran). Si la anterior todavía valía YouTube
+        // rechazó el token: sólo sirve con una sesión nueva de PO token
+        const refresh = async ({ rejected } = {}) => {
+          if (rejected && !(await renewSession('rechazo al escuchar ' + id))) return null
+          const tube = await yt()
+          const po2 = tokens ? await tokens.mint(id) : po
+          const info = await tube.getBasicInfo(id, po2 ? { client, po_token: po2 } : { client })
+          const url = audioFormats(info).find(x => x.itag === f.itag)?.url
+          return url ? withPot(url, tube.session?.po_token) : null
         }
-        return cache.open(key, f.url, { refresh })
+        return cache.open(key, withPot(f.url, pot), { refresh })
       }).finally(() => opening.delete(key)))
     }
     return opening.get(key)
@@ -260,12 +314,21 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, o
     const base = safeName((song.artist ? song.artist + ' - ' : '') + (song.title || id))
     const part = path.join(folder, `.${id}.part`)   // a medias no lo ve el escaneo
     try {
-      const ext = await withFormats(id, async formats => {
-        // m4a si hay (lo lee todo); si no, el mejor que quepa
-        const f = pick(formats.filter(isM4a), 'normal') || pick(formats, 'normal')
-        await saveTo(part, f.url, pct => onProgress({ id, pct }))
-        return isM4a(f) ? 'm4a' : 'webm'
-      })
+      // Si YouTube rechaza el token a medias (403 con la dirección vigente), con una sesión nueva se
+      // vuelve a empezar (hasta 2 veces); otros errores no se arreglan así
+      let ext = null
+      for (let attempt = 0; !ext; attempt++) {
+        try {
+          ext = await withFormats(id, async (formats, client, pot) => {
+            // m4a si hay (lo lee todo); si no, el mejor que quepa
+            const f = pick(formats.filter(isM4a), 'normal') || pick(formats, 'normal')
+            await saveTo(part, withPot(f.url, pot), pct => onProgress({ id, pct }))
+            return isM4a(f) ? 'm4a' : 'webm'
+          })
+        } catch (e) {
+          if (!(e.reason === 'rechazo' && attempt < 2 && await renewSession('rechazo al descargar ' + id))) throw e
+        }
+      }
       let file = path.join(folder, `${base}.${ext}`)
       for (let i = 2; fs.existsSync(file); i++) file = path.join(folder, `${base} (${i}).${ext}`)
       const [cover, lrc] = await Promise.all([saveCover(id, song.cover), lyrics(song).catch(() => null)])
@@ -283,11 +346,25 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, o
     const out = await fs.promises.open(file, 'w')
     try {
       let done = 0, total = -1, last = -1, fails = 0
+      const fail = (reason, msg) => Object.assign(new Error(msg), { reason })
       while (total < 0 || done < total) {
         let r = null
         try { r = await fetchRange(url, done, done + CHUNK - 1) }
-        catch (e) { if (++fails > 5) throw e; await sleep(cacheOptions?.retryMs ?? 1500); continue }
-        if (!r.bytes?.length) throw new Error('http ' + r.status)
+        catch (e) {
+          if (++fails > 5) throw fail('red', e.message)
+          await sleep(cacheOptions?.retryMs ?? 1500); continue
+        }
+        if (r.bad) {   // otro rango u otro tamaño: no se escribe
+          log('descarga', `respuesta mala en el byte ${done}: ${r.bad}`)
+          if (++fails > 5) throw fail('rango', 'respuesta mala: ' + r.bad)
+          await sleep(cacheOptions?.retryMs ?? 1500); continue
+        }
+        if (!r.bytes?.length) {
+          const rejected = (r.status === 403 || r.status === 410) && stillValid(url)
+          log('descarga', `http ${r.status} en el byte ${done}${total > 0 ? ' de ' + total : ''}${rejected ? ' (rechazo: la dirección todavía valía)' : ''}`)
+          throw fail(rejected ? 'rechazo' : r.status === 403 || r.status === 410 ? 'caducada' : 'http', 'http ' + r.status)
+        }
+        if (total >= 0 && r.total !== total) throw fail('formato', `el audio cambió de tamaño (${total} → ${r.total})`)
         fails = 0
         total = r.total
         await out.write(r.bytes, 0, r.bytes.length, done)
@@ -310,27 +387,72 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, o
   }
 
   // ── Letra de lrclib: la sincronizada de duración más cercana; se guarda por canción ──
-  async function lyrics(song) {
-    if (song.path in lyricsCache) return Online.cleanLyrics(lyricsCache[song.path])
-    const url = 'https://lrclib.net/api/search?' + new URLSearchParams({ track_name: song.title || '', artist_name: song.artist || '' })
+  // Primero por título y artista; si no sale, por texto libre con el título limpio (en tu carpeta hay
+  // títulos como "Artista - Canción (Video Oficial)")
+  const LRCLIB_UA = { 'User-Agent': 'Spotidown (app personal)' }
+  async function lrclib(params) {
+    const url = 'https://lrclib.net/api/search?' + new URLSearchParams(params)
     for (let i = 0, wait = 1000; i < 4; i++, wait *= 2) {
       try {
-        const r = await fetch(url, { headers: { 'User-Agent': 'Spotidown (app personal)' }, signal: AbortSignal.timeout(15000) })
+        const r = await fetch(url, { headers: LRCLIB_UA, signal: AbortSignal.timeout(15000) })
         if (r.status === 429 || r.status === 503) { await sleep(wait); continue }
-        if (!r.ok) break
+        if (!r.ok) throw new Error('lrclib http ' + r.status)
         const data = await r.json()
-        const lrc = Online.pickLyrics(Array.isArray(data) ? data : [], song.duration || 0)
-        lyricsCache[song.path] = lrc
-        writeJson(LYRICS, lyricsCache)
-        return lrc
-      } catch { await sleep(wait) }
+        return Array.isArray(data) ? data : []
+      } catch (e) {
+        if (/lrclib http/.test(e.message)) throw e
+        await sleep(wait)
+      }
     }
-    return null   // sin guardar: se vuelve a intentar la próxima vez
+    throw new Error('lrclib no contestó')
+  }
+  const cleanTitle = t => String(t || '')
+    .replace(/\s*[([][^)\]]*(?:official|oficial|video|audio|lyric|letra|visualizer|remaster|en vivo|live|hd|4k)[^)\]]*[)\]]/gi, '')
+    .replace(/\s+/g, ' ').trim()
+  // "Natanael Cano, Tito Double P, Ovi" → "Natanael Cano" (lrclib no encuentra con todos juntos)
+  const firstArtist = a => String(a || '').split(/\s*(?:,|&|\/|\bfeat\.?|\bft\.?|\bx\b|\by\b)\s*/i)[0].trim()
+  async function lyrics(song) {
+    if (myLyrics[song.path]) return myLyrics[song.path]
+    if (song.path in lyricsCache) return Online.cleanLyrics(lyricsCache[song.path])
+    try {
+      const title = cleanTitle(song.title), artist = song.artist || '', first = firstArtist(artist)
+      const d = song.duration || 0
+      let lrc = Online.pickLyrics(await lrclib({ track_name: title, artist_name: artist }), d)
+      if (!lrc && first && first !== artist) lrc = Online.pickLyrics(await lrclib({ track_name: title, artist_name: first }), d)
+      if (!lrc && title) lrc = Online.pickLyrics(await lrclib({ q: [first, title].filter(Boolean).join(' ') }), d)
+      lyricsCache[song.path] = lrc
+      writeJson(LYRICS, lyricsCache)
+      return lrc
+    } catch { return null }   // sin guardar: se vuelve a intentar la próxima vez
+  }
+
+  // Para escoger a mano: los resultados de lrclib, los de duración parecida primero
+  async function findLyrics({ title, artist, duration }) {
+    const q = [firstArtist(artist), cleanTitle(title)].filter(Boolean).join(' ').trim()
+    if (!q) return []
+    const list = await lrclib({ q })
+    const d = +duration || 0
+    return list
+      .filter(r => r.syncedLyrics || r.plainLyrics)
+      .map(r => ({ id: r.id, title: r.trackName || r.name || '', artist: r.artistName || '', album: r.albumName || '', duration: r.duration || 0,
+                   synced: !!r.syncedLyrics, text: Online.cleanLyrics(r.syncedLyrics || r.plainLyrics) || '' }))
+      .filter(r => r.text)
+      .sort((a, b) => (d ? Math.abs(a.duration - d) - Math.abs(b.duration - d) : 0) || b.synced - a.synced)
+      .slice(0, 20)
+  }
+  // La que pusiste tú (texto simple o LRC con tiempos); vacía la quita y vuelve la de siempre
+  function setMyLyrics(songPath, text) {
+    const t = String(text || '').replace(/\r\n?/g, '\n').trim()
+    if (t) myLyrics[songPath] = t
+    else delete myLyrics[songPath]
+    writeJson(MY_LYRICS, myLyrics)
+    return t || null
   }
 
   return {
     search: yt1('buscar', search), albums: yt1('álbumes', albums), album: yt1('álbum', album), related: yt1('relacionadas', related),
-    stream, download, lyrics, handle,
+    stream, download, lyrics, handle, findLyrics, setMyLyrics,
+    myLyrics: songPath => myLyrics[songPath] || null,
     pausedUntil: () => (Date.now() < pausedUntil ? pausedUntil : 0),
     state: (id, quality) => cache.state(id + '-' + (quality === 'ahorro' ? 'ahorro' : 'normal')),
     catalog: () => readJson(CATALOG, { version: 1, songs: {} }),
@@ -339,4 +461,4 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, o
     metaFor: file => meta[file] || null,
   }
 }
-Object.assign(module.exports, { toItem, pick, safeName, biggest })
+Object.assign(module.exports, { toItem, pick, safeName, biggest, withPot })
