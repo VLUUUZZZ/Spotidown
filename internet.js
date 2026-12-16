@@ -79,7 +79,49 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, o
   const META    = path.join(dir, 'net-meta.json')
   const LYRICS  = path.join(dir, 'net-lyrics.json')
   const COVERS  = path.join(dir, 'covers-net')
-  const cache   = createNetCache(path.join(dir, 'net-cache'), cacheOptions)
+  const ERRLOG  = path.join(dir, 'net-errors.log')
+  const STATE   = path.join(dir, 'net-state.json')
+
+  // ── Registro de fallos: hora, qué se pedía, cliente y el mensaje exacto (se queda en ~200 KB) ──
+  function log(what, msg, client = '') {
+    try {
+      const line = [new Date().toLocaleString('es-MX'), what, client, String(msg).replace(/\s+/g, ' ').slice(0, 300)].join('\t') + '\n'
+      fs.appendFileSync(ERRLOG, line)
+      if (fs.statSync(ERRLOG).size > 200 * 1024) {
+        const all = fs.readFileSync(ERRLOG, 'utf8')
+        fs.writeFileSync(ERRLOG, all.slice(all.indexOf('\n', all.length / 2) + 1))
+      }
+    } catch {}
+  }
+  const cache   = createNetCache(path.join(dir, 'net-cache'), { ...cacheOptions, log })
+
+  // ── El cliente que funcionó la última vez va primero; si YouTube pide verificar que no eres
+  // un bot, nada de YouTube por 30 min (insistir sólo alarga el bloqueo). Se guarda entre sesiones ──
+  const PAUSE_MS = 30 * 60 * 1000
+  const st = readJson(STATE, {})
+  let goodClient = CLIENTS.includes(st.client) ? st.client : null
+  let pausedUntil = +st.pausedUntil || 0
+  const saveState = () => writeJson(STATE, { client: goodClient, pausedUntil })
+  const hhmm = t => new Date(t).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false })
+  function guard() {
+    if (Date.now() < pausedUntil) throw new Error(`LOGIN_REQUIRED: YouTube en pausa hasta las ${hhmm(pausedUntil)}`)
+  }
+  // Regresa el error con la hora de la pausa, para que el aviso diga hasta cuándo
+  function pause(e) {
+    pausedUntil = Date.now() + PAUSE_MS
+    saveState()
+    log('pausa', `YouTube en pausa hasta las ${hhmm(pausedUntil)}: ${e.message}`)
+    return new Error(`${e.message} · YouTube en pausa hasta las ${hhmm(pausedUntil)}`)
+  }
+  // Envuelve lo que habla con YouTube: en pausa no se pide nada, y si contesta "no eres un bot" se pausa
+  const yt1 = (what, fn) => async (...a) => {
+    guard()
+    try { return await fn(...a) }
+    catch (e) {
+      log(what, e.message)
+      throw BOT.test(e.message || '') ? pause(e) : e
+    }
+  }
   const meta    = readJson(META, {})
   const lyricsCache = readJson(LYRICS, {})
 
@@ -131,20 +173,27 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, o
   // Prueba cada cliente y usa el primero que de verdad entregue el audio. use(formatos) regresa lo que
   // se quiera con ellos, o lanza error para pasar al siguiente
   async function withFormats(id, use) {
+    guard()
     const tube = await yt()
-    let error = null
-    for (const client of CLIENTS) {
+    let error = null, bot = false
+    for (const client of goodClient ? [goodClient, ...CLIENTS.filter(c => c !== goodClient)] : CLIENTS) {
       try {
         const info = await tube.getBasicInfo(id, { client })
-        const st = info.playability_status
+        const ps = info.playability_status
         const formats = audioFormats(info)
-        if (!formats.length) throw new Error([st?.status, st?.reason].filter(Boolean).join(': ') || 'sin audio')
-        return await use(formats, client)
+        if (!formats.length) throw new Error([ps?.status, ps?.reason].filter(Boolean).join(': ') || 'sin audio')
+        const out = await use(formats, client)
+        if (goodClient !== client) { goodClient = client; saveState() }
+        return out
       } catch (e) {
+        log('audio ' + id, e.message, client)
+        if (BOT.test(e.message || '')) bot = true
         // "confirma que no eres un bot" es lo que la interfaz necesita saber: no se pisa con otro error
         if (!error || (!BOT.test(error.message) && BOT.test(e.message))) error = e
       }
     }
+    // Ningún cliente sirvió y alguno pidió verificar: pausa (si otro sí servía, no hace falta)
+    if (bot) throw pause(error)
     throw error || new Error('sin audio')
   }
 
@@ -280,7 +329,9 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, o
   }
 
   return {
-    search, albums, album, related, stream, download, lyrics, handle,
+    search: yt1('buscar', search), albums: yt1('álbumes', albums), album: yt1('álbum', album), related: yt1('relacionadas', related),
+    stream, download, lyrics, handle,
+    pausedUntil: () => (Date.now() < pausedUntil ? pausedUntil : 0),
     state: (id, quality) => cache.state(id + '-' + (quality === 'ahorro' ? 'ahorro' : 'normal')),
     catalog: () => readJson(CATALOG, { version: 1, songs: {} }),
     saveCatalog: cat => { if (cat?.songs) writeJson(CATALOG, cat) },

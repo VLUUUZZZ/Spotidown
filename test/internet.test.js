@@ -82,3 +82,36 @@ test('escuchar y descargar: si un cliente da una dirección que no sirve, usa el
   assert.deepEqual(fs.readdirSync(path.join(musicDir, 'Spotidown')).filter(f => f.startsWith('.')), [])   // nada a medias
   srv.closeAllConnections(); srv.close()
 })
+
+test('si YouTube pide verificar, se pausa 30 min sin pedirle nada más', async () => {
+  let calls = 0
+  const { net } = setup({ getBasicInfo: async () => { calls++; return { playability_status: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' } } },
+    music: { search: async () => { calls++; return { contents: [] } } } })
+  await assert.rejects(net.stream('idididid001', 'normal'), /en pausa hasta las \d{1,2}:\d{2}/)
+  const before = calls
+  assert.ok(net.pausedUntil() > Date.now() + 29 * 60000)
+  await assert.rejects(net.stream('idididid002', 'normal'), /en pausa/)
+  await assert.rejects(net.search('x'), /en pausa/)
+  assert.equal(calls, before)   // en pausa no se le pidió nada a YouTube
+})
+
+test('el cliente que funcionó va primero la siguiente vez', async () => {
+  const data = Buffer.alloc(1024, 7)
+  const srv = http.createServer((q, s) => {
+    const [, a, b] = /bytes=(\d+)-(\d+)/.exec(q.headers.range)
+    const end = Math.min(+b, data.length - 1)
+    s.writeHead(206, { 'content-type': 'audio/mp4', 'content-range': `bytes ${a}-${end}/${data.length}` })
+    s.end(data.subarray(+a, end + 1))
+  })
+  await new Promise(ok => srv.listen(0, '127.0.0.1', ok))
+  const asked = []
+  const tube = { getBasicInfo: async (id, { client }) => { asked.push(client)
+    return client === 'IOS' ? { streaming_data: { adaptive_formats: [fmt(128, 'audio/mp4', `http://127.0.0.1:${srv.address().port}/a`)] } } : { playability_status: { status: 'ERROR' } } } }
+  const { net } = setup(tube)
+  await net.stream('idididid001', 'normal')
+  assert.deepEqual(asked, ['ANDROID_VR', 'IOS'])
+  asked.length = 0
+  await net.stream('idididid002', 'normal')
+  assert.deepEqual(asked, ['IOS'])   // ya no se gasta una petición en el que no sirvió
+  srv.closeAllConnections(); srv.close()
+})

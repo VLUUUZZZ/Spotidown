@@ -25,7 +25,13 @@ async function fetchRange(url, from, to, headers = {}) {
            mime: (res.headers.get('content-type') || 'audio/mp4').split(';')[0].trim() }
 }
 
-function createNetCache(dir, { retryMs = RETRY_MS, giveUpMs = GIVE_UP, chunk = CHUNK } = {}) {
+// La dirección del audio trae hasta cuándo vale (expire=, en segundos). Si da 403 y todavía vale, no
+// caducó: YouTube cortó la canción ahí y pedir otra dirección no sirve (sólo gasta peticiones)
+function stillValid(url) {
+  try { const exp = +new URL(url).searchParams.get('expire'); return exp > 0 && exp * 1000 > Date.now() + 30000 } catch { return false }
+}
+
+function createNetCache(dir, { retryMs = RETRY_MS, giveUpMs = GIVE_UP, chunk = CHUNK, log = () => {} } = {}) {
   // Las de la sesión anterior ya no sirven
   try { fs.rmSync(dir, { recursive: true, force: true }) } catch {}
   fs.mkdirSync(dir, { recursive: true })
@@ -84,7 +90,9 @@ function createNetCache(dir, { retryMs = RETRY_MS, giveUpMs = GIVE_UP, chunk = C
           continue
         }
         if (r && (r.status === 403 || r.status === 410)) {   // la dirección ya no sirve: una nueva
-          const url = refreshed++ < 3 && e.refresh ? await e.refresh().catch(() => null) : null
+          const valid = stillValid(e.url)
+          log('audio', `http ${r.status} en el byte ${e.have} de ${e.total} (${valid ? 'corte: la dirección todavía valía' : 'caducada'})`)
+          const url = !valid && refreshed++ < 3 && e.refresh ? await e.refresh().catch(() => null) : null
           if (url) { e.url = url; continue }
           // YouTube ya no entrega más (en algunas redes sólo deja el primer pedazo): la canción se corta ahí
           throw Object.assign(new Error('http ' + r.status), { cut: true })

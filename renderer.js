@@ -1191,6 +1191,8 @@ function notify(title, body = '', type = 'info') {
 // Por qué falló algo de internet, dicho corto
 function netErrText(e) {
   const m = String(e?.message || e || '')
+  const until = /en pausa hasta las (\d{1,2}:\d{2})/.exec(m)
+  if (until) return `YouTube está en pausa hasta las ${until[1]}`
   if (netBotBlock(m)) return 'YouTube pide confirmar que no eres un bot'
   if (/http 40[34]|http 410/.test(m)) return 'YouTube no dejó bajarla completa'
   if (/tardó|timeout|aborted/i.test(m)) return 'Tardó demasiado en contestar'
@@ -2505,7 +2507,7 @@ async function netAutoDownload() {
   if (!netAutoOn || netAutoRunning || !api.netDownload) return
   if (navigator.connection?.type === 'cellular') return   // con datos no: gasta tu plan
   netAutoRunning = true
-  let done = 0, failed = 0
+  let done = 0, failed = 0, blocked = false
   try {
     for (const p of [...likedPaths].filter(p => p.startsWith(Online.PREFIX))) {
       const s = songByPath.get(p)
@@ -2513,10 +2515,11 @@ async function netAutoDownload() {
       if (await netDownload(s, { quiet: true })) done++
       else failed++
     }
-  } catch { failed++ }   // YouTube bloqueó la conexión
+  } catch { failed++; blocked = true }   // YouTube bloqueó la conexión (o está en pausa)
   finally {
     netAutoRunning = false
-    if (failed) { clearTimeout(netAutoRetry); netAutoRetry = setTimeout(netAutoDownload, 120000) }   // otra vez en 2 min
+    // otra vez en 2 min; si YouTube pidió verificar, hasta que pase la pausa (30 min): insistir lo alarga
+    if (failed) { clearTimeout(netAutoRetry); netAutoRetry = setTimeout(netAutoDownload, blocked ? 31 * 60000 : 120000) }
     if (done) notify(done === 1 ? 'Se descargó 1 canción que te gusta' : `Se descargaron ${done} canciones que te gustan`, '', 'ok')
   }
 }
@@ -2693,14 +2696,15 @@ audio.addEventListener('playing', netPrefetchNext)
 // sirve reintentar. Se avisa (una vez cada 2 min) y se sigue con la siguiente canción descargada
 const netBotBlock = e => /not a bot|LOGIN_REQUIRED|confirm (that )?you/i.test(String(e?.message || e || ''))
 let netBlockNoticeAt = 0
-function netBlocked(song) {
+function netBlocked(song, err) {
   netRetry = null
+  const until = /en pausa hasta las (\d{1,2}:\d{2})/.exec(String(err?.message || err || ''))?.[1]
   // la siguiente que no sea de internet (así no se salta una por una todas las de internet)
   const next = upcoming(200).find(i => !filtered[i]?.online)
   if (Date.now() - netBlockNoticeAt > 120000) {
     netBlockNoticeAt = Date.now()
-    notify('YouTube bloqueó tu conexión', next != null ? 'Pide confirmar que no eres un bot. Sigo con tus canciones descargadas.'
-      : 'Pide confirmar que no eres un bot. Intenta en un rato.', 'err')
+    const why = until ? `Lo dejo descansar hasta las ${until} para que se le pase.` : 'Pide confirmar que no eres un bot.'
+    notify('YouTube bloqueó tu conexión', `${why} ${next != null ? 'Sigo con tus canciones descargadas.' : 'Intenta más tarde.'}`, 'err')
   }
   if (next != null) loadAndPlay(next)
   else { audio.pause(); if (song === currentSong) $('bar-song-artist').innerHTML = artistLinks(song.artist) }
@@ -2740,7 +2744,7 @@ audio.addEventListener('timeupdate', async () => {
 
 function netFailed(song, err) {
   if (song !== currentSong) return
-  if (netBotBlock(err)) { netBlocked(song); return }
+  if (netBotBlock(err)) { netBlocked(song, err); return }
   // ya se sabe que YouTube la cortó: reintentar no sirve
   if (netCut?.path === song.path) { netCutSkip(song); return }
   netStreamCache.delete(song.id)   // el enlace guardado pudo caducar: el reintento pide uno nuevo

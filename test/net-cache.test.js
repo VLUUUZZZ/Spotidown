@@ -56,6 +56,18 @@ test('si la dirección ya no sirve (403) pide otra', async () => {
   s.close()
 })
 
+test('403 con la dirección todavía vigente es un corte: no pide otra y avisa que se cortó', async () => {
+  const s = await serve((q, r, reqs) => reqs.length > 1 && (r.writeHead(403), r.end(), true))
+  const c = createNetCache(tmp(), opts)
+  let asked = 0
+  const exp = Math.floor(Date.now() / 1000) + 6 * 3600
+  const e = await c.open('a', s.url + '/x?expire=' + exp, { refresh: async () => { asked++; return s.url + '/nueva' } })
+  await assert.rejects(body(c.respond(e, null)))
+  assert.equal(asked, 0)
+  assert.equal(c.state('a').cut, true)
+  s.close()
+})
+
 test('sin red de plano: error en lugar de quedarse esperando', async () => {
   const s = await serve((q, r, reqs) => reqs.length > 1 && (q.socket.destroy(), true))
   const c = createNetCache(tmp(), opts)
