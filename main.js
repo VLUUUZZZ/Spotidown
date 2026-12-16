@@ -3,11 +3,16 @@ const path = require('path')
 const fs   = require('fs')
 const createLastfm = require('./lastfm')
 const createGemini = require('./gemini')
+const createClaude = require('./claude')
+const createMusicInfo = require('./musicinfo')
 
 const MUSIC_DIR = app.getPath('music')
 const CACHE_PATH = path.join(app.getPath('userData'), 'music-cache.json')
 const lastfm = createLastfm(app.getPath('userData'))
 const gemini = createGemini(app.getPath('userData'))
+const claude = createClaude(app.getPath('userData'))
+// Sin key de Last.fm: Deezer (similares) + Claude (géneros y mood)
+const musicinfo = createMusicInfo(app.getPath('userData'), claude)
 const voice  = require('./voice')(app.getPath('userData'))
 
 function createWindow() {
@@ -57,7 +62,7 @@ app.whenReady().then(() => {
   watchMusicDir()
 })
 app.on('window-all-closed', () => app.quit())
-app.on('before-quit', () => { lastfm.flush(); saveAudio(); saveMix() })
+app.on('before-quit', () => { lastfm.flush(); musicinfo.flush(); saveAudio(); saveMix() })
 
 // ── Acceso directo en escritorio ──────────────────────────────────────────────
 function createShortcut() {
@@ -211,11 +216,13 @@ ipcMain.handle('read-meta', async (_, filePath) => {
 })
 
 // ── IPC: Last.fm (géneros y radio) ───────────────────────────────────────────
-ipcMain.handle('lastfm-status',  () => ({ hasKey: lastfm.hasKey() }))
+// hasKey: hay de dónde sacar géneros y similares (Last.fm con key, o si no Deezer + Claude)
+// lastfm: si la key de Last.fm está puesta; source: el nombre que se muestra
+ipcMain.handle('lastfm-status',  () => ({ hasKey: true, lastfm: lastfm.hasKey(), source: lastfm.hasKey() ? 'Last.fm' : 'Deezer y Claude' }))
 ipcMain.handle('lastfm-set-key', (_, key) => lastfm.setKey(key))
-ipcMain.handle('lastfm-cached',  () => lastfm.cached())
-ipcMain.handle('lastfm-tags',    (_, q) => lastfm.tags(q))
-ipcMain.handle('lastfm-similar', (_, q) => lastfm.similar(q))
+ipcMain.handle('lastfm-cached',  () => lastfm.hasKey() ? lastfm.cached() : musicinfo.cached())
+ipcMain.handle('lastfm-tags',    (_, q) => lastfm.hasKey() ? lastfm.tags(q) : musicinfo.tags(q))
+ipcMain.handle('lastfm-similar', (_, q) => lastfm.hasKey() ? lastfm.similar(q) : musicinfo.similar(q))
 
 // ── IPC: análisis de audio (género por canción y "huella" para la radio) ─────
 const AUDIO_PATH = path.join(app.getPath('userData'), 'audio-features.json')
@@ -300,10 +307,13 @@ ipcMain.handle('audio-analyze', (_, files) => {
 // ── IPC: Gemini (cerebro y voz del DJ) ───────────────────────────────────────
 // Los errores viajan como { error } para que el renderer decida el respaldo
 const wrap = fn => (_, ...a) => fn(...a).then(v => ({ ok: v }), e => ({ error: e.message }))
-ipcMain.handle('gemini-status',  () => ({ hasKey: gemini.hasKey() }))
+// hasKey: el DJ tiene cerebro (Gemini o Claude); gemini / claude: cuál de los dos está conectado
+ipcMain.handle('gemini-status',  () => ({ hasKey: gemini.hasKey() || claude.isOn(), gemini: gemini.hasKey(), claude: claude.isOn() }))
+ipcMain.handle('claude-set-on',  (_, on) => claude.setOn(on))
 ipcMain.handle('gemini-set-key', (_, key) => gemini.setKey(key))
 // engine: 'gemini' (Laomedeia, verificada antes de entregarla) o 'dalia' (Edge, sin límite)
-ipcMain.handle('dj-say', wrap((text, engine) => engine === 'gemini' ? gemini.say(text) : voice.say(text)))
+// Con Claude como cerebro y sin key de Gemini, la voz de Nat es Dalia
+ipcMain.handle('dj-say', wrap((text, engine) => engine === 'gemini' && gemini.hasKey() ? gemini.say(text) : voice.say(text)))
 // En vivo: el audio llega al renderer por pedazos ('dj-chunk') para que Nat hable al instante
 ipcMain.handle('dj-cached', (_, text) => gemini.cached(text))
 ipcMain.handle('dj-clean', (_, keep) => gemini.cleanup(keep))
@@ -414,6 +424,7 @@ ipcMain.on('dj-chat-log', (_, who, text) => {
   } catch {}
 })
 ipcMain.handle('dj-say-now', async (e, text, id) => {
+  if (!gemini.hasKey()) return { error: 'invalid-key' }   // sin voz de Gemini: el renderer usa Dalia
   try {
     return { ok: await gemini.sayNow(text, buf => { if (!e.sender.isDestroyed()) e.sender.send('dj-chunk', id, buf.toString('base64')) }, id) }
   } catch (err) {
@@ -421,7 +432,8 @@ ipcMain.handle('dj-say-now', async (e, text, id) => {
   }
 })
 ipcMain.on('dj-cancel', (_, id) => gemini.cancelNow(id))
-ipcMain.handle('dj-think', wrap((system, prompt, schema, urgent) => gemini.think(system, prompt, schema, urgent)))
+ipcMain.handle('dj-think', wrap((system, prompt, schema, urgent) =>
+  claude.isOn() ? claude.think(system, prompt, schema, urgent) : gemini.think(system, prompt, schema, urgent)))
 
 ipcMain.on('open-external', (_, url) => {
   if (/^https:\/\//.test(url)) shell.openExternal(url)

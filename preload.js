@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('api', {
   openExternal:     (url)     => ipcRenderer.send('open-external', url),
   geminiStatus:     ()        => ipcRenderer.invoke('gemini-status'),
   geminiSetKey:     (key)     => ipcRenderer.invoke('gemini-set-key', key),
+  claudeSetOn:      (on)      => ipcRenderer.invoke('claude-set-on', on),
   djSay:            (text, engine) => ipcRenderer.invoke('dj-say', text, engine),
   djSayNow:         (text, id) => ipcRenderer.invoke('dj-say-now', text, id),
   djCancel:         (id)      => ipcRenderer.send('dj-cancel', id),

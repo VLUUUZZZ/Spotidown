@@ -367,6 +367,13 @@
         <button class="modal-link" id="gem-create">Abrir aistudio.google.com ↗</button>
         <input id="gem-key" class="modal-input" type="text" placeholder="API key de Gemini" spellcheck="false"/>
         <p class="modal-msg" id="gem-msg"></p>
+        <h3 class="modal-h3">DJ con IA (Claude)</h3>
+        <p>En lugar de Gemini, usa <b>Claude</b> (Claude Code de esta compu, sin key) para que el DJ entienda lo que le escribes y arme lo que dice. La voz sigue siendo la de Gemini si pusiste su key; si no, Dalia.</p>
+        <label class="modal-switch">
+          <span><b>Usar Claude como cerebro del DJ</b><small>Tarda unos segundos en contestar cuando le pides algo</small></span>
+          <input type="checkbox" id="claude-on"/><i></i>
+        </label>
+        <p class="modal-msg" id="claude-msg"></p>
       </details>
       <div class="modal-actions">
         <button class="btn-sec" id="lfm-cancel">Cancelar</button>

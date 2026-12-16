@@ -878,6 +878,8 @@ async function tagLibrary() {
   const [st, cached] = await Promise.all([api.lastfmStatus(), api.lastfmCached()])
   if (run !== tagRun) return
   lfm.ready   = st.hasKey
+  lfm.lastfm  = st.lastfm ?? st.hasKey
+  lfm.source  = st.source || 'Last.fm'
   lfm.tracks  = cached.tracks
   lfm.artists = cached.artists
   reindexTags()
@@ -886,24 +888,31 @@ async function tagLibrary() {
 
   const seen = new Set()
   const todo = allSongs.filter(s => s.lfmKey && !(s.lfmKey in lfm.tracks) && !seen.has(s.lfmKey) && seen.add(s.lfmKey))
-  for (let i = 0; i < todo.length; i++) {
+  // De 20 en 20 a la vez: con Last.fm igual van en fila (main.js respeta su límite); con Claude
+  // las 20 se clasifican en una sola pregunta
+  const STEP = 20
+  for (let i = 0; i < todo.length; i += STEP) {
     if (run !== tagRun) return
-    const q = lookupOf(todo[i])
-    if (!q || q.key in lfm.tracks) continue
-    setBg('lfm', `Géneros (Last.fm) ${i + 1}/${todo.length}`)
+    const qs = todo.slice(i, i + STEP).map(lookupOf).filter(q => q && !(q.key in lfm.tracks))
+    if (!qs.length) continue
+    setBg('lfm', `Géneros (${lfm.source}) ${Math.min(i + STEP, todo.length)}/${todo.length}`)
+    let rs
     try {
-      const r = await api.lastfmTags(q)
-      if (!r) { setBg('lfm', ''); return }
-      lfm.tracks[q.key]   = r.track
-      lfm.artists[q.akey] = r.artist
+      rs = await Promise.all(qs.map(q => api.lastfmTags(q)))
     } catch (e) {
       setBg('lfm', String(e.message).includes('invalid-key')
         ? 'La API key de Last.fm no es válida'
-        : 'Sin conexión con Last.fm')
+        : `Sin conexión con ${lfm.source}`)
       return
     }
-    for (const s of songsByKey.get(q.key) || []) applyTags(s)
-    if (i % 60 === 59) genresChanged()
+    if (run !== tagRun) return
+    if (rs.some(r => !r)) { setBg('lfm', ''); return }
+    qs.forEach((q, k) => {
+      lfm.tracks[q.key]   = rs[k].track
+      lfm.artists[q.akey] = rs[k].artist
+      for (const s of songsByKey.get(q.key) || []) applyTags(s)
+    })
+    if (i % 60 === 40) genresChanged()
   }
   if (todo.length) genresChanged()
   setBg('lfm', '')
@@ -5405,8 +5414,15 @@ window.addEventListener('blur', closeMenu)
 // ── Ajustes: API key de Last.fm ───────────────────────────────────────────────
 function openSettings() {
   $('settings').hidden = false
-  $('lfm-msg').textContent = lfm.ready ? 'Last.fm ya está conectado. Pega otra key sólo si quieres cambiarla.' : ''
-  $('gem-msg').textContent = dj.ai ? 'Gemini ya está conectado. Pega otra key sólo si quieres cambiarla.' : ''
+  $('lfm-msg').textContent = lfm.lastfm ? 'Last.fm ya está conectado. Pega otra key sólo si quieres cambiarla.'
+    : lfm.ready ? 'Sin key, los géneros salen de Claude y la radio de Deezer (gratis).' : ''
+  $('gem-msg').textContent = ''
+  $('claude-msg').textContent = ''
+  $('claude-msg').className = 'modal-msg'
+  api.geminiStatus().then(s => {
+    $('gem-msg').textContent = s.gemini ? 'Gemini ya está conectado. Pega otra key sólo si quieres cambiarla.' : ''
+    $('claude-on').checked = !!s.claude
+  })
   $('dj-name').value = userName
   $('dj-city').value = djCity
   $('canvas-on').checked = canvasOn
@@ -5453,6 +5469,18 @@ async function saveSettings() {
 $('btn-settings').addEventListener('click', openSettings)
 $('net-save').addEventListener('change', e => save('netQuality', e.target.checked ? 'ahorro' : 'normal'))
 $('net-auto').addEventListener('change', e => { netAutoOn = e.target.checked; save('netAutoDl', netAutoOn); if (netAutoOn) netAutoDownload() })
+$('claude-on').addEventListener('change', async e => {
+  const box = e.target, on = box.checked
+  box.disabled = true
+  $('claude-msg').className = 'modal-msg'
+  $('claude-msg').textContent = on ? 'Conectando con Claude…' : ''
+  const r = await api.claudeSetOn(on)
+  box.disabled = false
+  if (!r.ok) { box.checked = !on; $('claude-msg').className = 'modal-msg err'; $('claude-msg').textContent = r.error; return }
+  $('claude-msg').textContent = on ? 'Claude ya es el cerebro del DJ.' : ''
+  dj.ai = (await api.geminiStatus()).hasKey
+  renderDjPanel()
+})
 $('mix-on').addEventListener('change', e => {
   mixOn = e.target.checked
   save('mixOn', mixOn)
