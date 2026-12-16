@@ -4,5 +4,10 @@
   "webDir": "www",
   "android": {
     "backgroundColor": "#000000"
+  },
+  "loggingBehavior": "production",
+  "ios": {
+    "webContentsDebuggingEnabled": true,
+    "backgroundColor": "#000000"
   }
 }

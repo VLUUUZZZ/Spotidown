@@ -1,9 +1,11 @@
 // fetch por la vía nativa (CapacitorHttp): desde la página, YouTube no deja leer sus respuestas
 // (CORS). Lo usan youtubei.js, el PO token y las descargas en el iPhone. Con { binary: true } la
 // respuesta trae bytes (los pedazos de una canción).
-import { CapacitorHttp } from '@capacitor/core'
+import { CapacitorHttp, Capacitor } from '@capacitor/core'
+import { USER_AGENT } from 'bgutils-js/utils'
 import { fromBase64 } from '../store.js'
 
+const WEB = Capacitor.getPlatform() === 'web'
 const NO_BODY = new Set([101, 204, 205, 304])
 
 export async function capFetch(input, init = {}) {
@@ -15,10 +17,13 @@ export async function capFetch(input, init = {}) {
   new Headers(init.headers || {}).forEach((v, k) => { headers[k] = v })
   let data = init.body ?? (req && method !== 'GET' && method !== 'HEAD' ? await req.clone().text() : undefined)
   if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) data = new TextDecoder().decode(data)
-  // Con content-type JSON, CapacitorHttp convierte "data" a JSON él mismo: si ya viene como texto JSON
-  // (youtubei.js, GenerateIT) quedaría convertido dos veces y YouTube no lo entiende
+  // En la compu (para probar), CapacitorHttp convierte "data" a JSON otra vez si ya viene como texto
+  // JSON y YouTube no lo entiende; en el iPhone el texto se manda tal cual (así debe ir)
   const type = Object.entries(headers).find(([k]) => k.toLowerCase() === 'content-type')?.[1] || ''
-  if (typeof data === 'string' && /json/i.test(type)) { try { data = JSON.parse(data) } catch {} }
+  if (WEB && typeof data === 'string' && /json/i.test(type)) { try { data = JSON.parse(data) } catch {} }
+  // Sin esto el iPhone se presenta como "App/1 CFNetwork" y YouTube contesta distinto (sin el reto del
+  // PO token, otra página): se presenta como el navegador de escritorio, igual que en la compu
+  if (!Object.keys(headers).some(k => k.toLowerCase() === 'user-agent')) headers['user-agent'] = USER_AGENT
   const r = await CapacitorHttp.request({
     url, method, headers, data,
     responseType: init.binary ? 'arraybuffer' : 'text',

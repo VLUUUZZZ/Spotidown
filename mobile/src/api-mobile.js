@@ -34,7 +34,11 @@ const loadIos = () => iosLoad || (iosLoad = new Promise((ok, bad) => {
   s.onerror = () => bad(new Error('no cargó ios.js'))
   document.head.appendChild(s)
 }))
-const iosPlugin = name => new Proxy({}, { get: (_, m) => (...a) => loadIos().then(x => x[name][m](...a)) })
+// (los errores van al registro del iPhone: se leen desde la compu con idevicesyslog)
+const iosPlugin = name => new Proxy({}, { get: (_, m) => (...a) => loadIos().then(x => x[name][m](...a)).catch(e => {
+  console.error(`[ios] ${name}.${m}:`, e?.message || e, e?.stack || '')
+  throw e
+}) })
 // android/.../MusicPlugin.java (en la compu, para ver el diseño, se puede simular con window.__musicWeb)
 const Music = IOS ? iosPlugin('Music') : registerPlugin('Music', { web: () => window.__musicWeb })
 // Música de internet (InternetPlugin.java)
