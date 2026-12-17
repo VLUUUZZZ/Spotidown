@@ -85,7 +85,7 @@ for (const id of ['bar-cover', 'np-cover', 'lyr-cover']) {
   })
 }
 document.addEventListener('mousedown', e => { if (!ctxMenu.hidden && !ctxMenu.contains(e.target)) closeMenu() })
-document.addEventListener('scroll', closeMenu, true)
+document.addEventListener('scroll', e => { if (!ctxMenu.contains(e.target)) closeMenu() }, true)   // (no al recorrer el propio menú en el teléfono)
 window.addEventListener('blur', closeMenu)
 
 // ── Ajustes: API key de Last.fm ───────────────────────────────────────────────

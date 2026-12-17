@@ -318,12 +318,35 @@ html.mobile body.m-sheet::after {
   content: ''; position: fixed; inset: 0; z-index: 99; background: rgba(0,0,0,.6);
 }
 html.mobile .ctx-menu {
-  left: 0 !important; right: 0; top: auto !important; bottom: 0; max-width: none; min-width: 0;
-  border-radius: 12px 12px 0 0; padding: 8px 8px calc(16px + env(safe-area-inset-bottom)); background: #242424;
+  left: 8px !important; right: 8px; top: auto !important; bottom: 8px; max-width: none; min-width: 0;
+  max-height: 86vh; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  border-radius: 18px; padding: 0 0 calc(10px + env(safe-area-inset-bottom)); background: #1f1f1f;
+  box-shadow: 0 -10px 40px rgba(0,0,0,.5); border: 0;
 }
 html.mobile .ctx-menu button { padding: 15px 14px; font-size: 16px; }
-.m-sheet-head { display: flex; align-items: center; gap: 12px; padding: 10px 14px 14px; border-bottom: 1px solid #3a3a3a; margin-bottom: 6px; }
-.m-sheet-cover { width: 48px; height: 48px; border-radius: 4px; overflow: hidden; background: #333; flex-shrink: 0; }
+/* barrita para deslizar */
+.m-sheet-grab { position: sticky; top: 0; z-index: 1; height: 22px; background: #1f1f1f; }
+.m-sheet-grab::before { content: ''; position: absolute; left: 50%; top: 8px; width: 38px; height: 5px; margin-left: -19px; border-radius: 3px; background: #5a5a5a; }
+.m-sheet-head { display: flex; align-items: center; gap: 12px; padding: 2px 16px 14px; }
+.m-sheet-head > div:nth-child(2) { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+html.mobile .ctx-menu .m-sheet-like { flex: none; width: 44px; height: 44px; padding: 10px; border-radius: 50%; color: #fff; background: rgba(255,255,255,.08); }
+html.mobile .ctx-menu .m-sheet-like.on { color: var(--accent, #e8333c); }
+.m-sheet-like svg { width: 24px; height: 24px; display: block; }
+/* tres botones grandes */
+.m-sheet-quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 0 12px 12px; }
+html.mobile .ctx-menu .m-sheet-quick button {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 6px 12px;
+  background: #2c2c2c; border-radius: 12px; font-size: 13px; font-weight: 600; color: #fff;
+}
+html.mobile .ctx-menu .m-sheet-quick button:active { background: #383838; }
+.m-sheet-quick svg { width: 24px; height: 24px; }
+/* renglones con ícono */
+html.mobile .ctx-menu .m-sheet-row { display: flex; align-items: center; gap: 16px; padding: 14px 20px; border-radius: 0; color: #f0f0f0; }
+html.mobile .ctx-menu .m-sheet-row:hover { background: transparent; }
+html.mobile .ctx-menu .m-sheet-row:active { background: #2c2c2c; }
+.m-sheet-row svg { width: 22px; height: 22px; flex: none; color: #b3b3b3; }
+html.mobile .ctx-menu .m-sheet-info { margin: 6px 20px 0; padding: 12px 0 4px; border-top: 1px solid #333; }
+.m-sheet-cover { width: 56px; height: 56px; border-radius: 6px; overflow: hidden; background: #333; flex-shrink: 0; }
 .m-sheet-cover img { width: 100%; height: 100%; object-fit: cover; }
 .m-sheet-head div:last-child { display: flex; flex-direction: column; min-width: 0; }
 .m-sheet-head b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -820,3 +843,39 @@ html.mobile .player-bar { margin-bottom: 8px; }
 .m-hf-pill[hidden] { display: none; }
 .m-hf-pill .mini-orb { width: 22px; height: 22px; opacity: 1; }
 .m-hf-pill b { margin-left: 4px; font-size: 16px; opacity: .7; }
+
+/* Tus me gusta y Todas las canciones: sin el cuadro con el ícono; su degradado a todo lo ancho
+   detrás del título (como Spotify), con el ícono grande y tenue a un lado */
+html.mobile #view-collection[data-tile=tile-liked] { --tile-grad: linear-gradient(150deg, #450af5, #8e8ee5 65%, #c4efd9); }
+html.mobile #view-collection[data-tile=tile-songs] { --tile-grad: linear-gradient(150deg, #5a0a12, #e8333c); }
+html.mobile #view-collection[data-tile^=tile] #col-scroll {
+  background:
+    linear-gradient(rgba(18,18,18,0) 0, rgba(18,18,18,0) 140px, var(--panel) 330px) top / 100% 330px no-repeat local,
+    var(--tile-grad) top / 100% 330px no-repeat local,
+    var(--panel);
+}
+html.mobile #view-collection[data-tile^=tile] .col-hero { position: relative; padding-top: 120px; min-height: 0; }
+html.mobile #view-collection[data-tile^=tile] .col-cover {
+  position: absolute; right: -18px; top: 46px; width: 170px; height: 170px; background: none !important;
+  box-shadow: none; opacity: .22; pointer-events: none; display: grid; place-items: center;
+}
+html.mobile #view-collection[data-tile^=tile] .col-cover svg { width: 100%; height: 100%; }
+html.mobile #view-collection[data-tile^=tile] .col-title { font-size: 34px; font-weight: 800; letter-spacing: -.6px; text-shadow: 0 2px 16px rgba(0,0,0,.35); }
+html.mobile #view-collection[data-tile^=tile] .col-meta { color: rgba(255,255,255,.85); font-size: 14px; }
+html.mobile #view-collection[data-tile^=tile] .col-actions { justify-content: flex-start; gap: 14px; }
+html.mobile #view-collection[data-tile^=tile] #col-play { order: 0; margin-left: auto; }
+
+/* Álbumes, géneros, mixes, estilos y carpetas: la portada a todo lo ancho y el título encima
+   (como la página del artista), en lugar del cuadro centrado */
+html.mobile #view-collection[data-hero=wide] .col-hero { padding: 0; position: relative; gap: 0; }
+html.mobile #view-collection[data-hero=wide] .col-cover {
+  width: 100%; height: min(100vw, 400px); align-self: stretch; border-radius: 0; box-shadow: none;
+  -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent);
+}
+html.mobile #view-collection[data-hero=wide] .col-cover img { width: 100%; height: 100%; object-fit: cover; }
+html.mobile #view-collection[data-hero=wide] .col-info { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 16px 10px; }
+html.mobile #view-collection[data-hero=wide] .col-title { font-size: 34px; font-weight: 800; letter-spacing: -.6px; text-shadow: 0 2px 14px rgba(0,0,0,.6); }
+html.mobile #view-collection[data-hero=wide] .col-meta { text-shadow: 0 1px 8px rgba(0,0,0,.7); }
+html.mobile #view-collection[data-hero=wide] #col-search-wrap { position: absolute; top: 0; left: 0; right: 0; z-index: 2; }
+html.mobile #view-collection[data-hero=wide] #col-scroll { position: relative; }
+html.mobile #view-collection[data-hero=wide] .col-info, html.mobile #view-collection[data-hero=tile] .col-info { background: none; }

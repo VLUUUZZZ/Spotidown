@@ -263,19 +263,79 @@ function setupPages() {
     e.target.blur()
   }, true)
 
-  // Menú de canción: arriba la canción (carátula, título, artista) y un fondo oscuro detrás
+  // Menú de canción como hoja de Spotify / Apple Music: barrita para deslizar, la canción con su ♥,
+  // tres botones grandes (fila, compartir, dedicar) y lo demás en renglones con ícono
   const menu = $('ctx-menu')
-  new MutationObserver(() => {
-    const open = !menu.hidden
-    body.classList.toggle('m-sheet', open)
-    if (!open || !menu._song || menu.querySelector('.m-sheet-head')) return
+  const P = {
+    heart: 'M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z',
+    heartFill: 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z',
+    queue: 'M3 6h12v2H3zm0 4h12v2H3zm0 4h8v2H3zm14 0v-4h2v4h4v2h-4v4h-2v-4h-4v-2z',
+    share: 'M12 2l4 4-1.4 1.4L13 5.8V15h-2V5.8L9.4 7.4 8 6zM5 10h3v2H6v8h12v-8h-2v-2h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V11a1 1 0 0 1 1-1z',
+    dedica: 'M20 7h-2.2A3 3 0 0 0 12 3.8 3 3 0 0 0 6.2 7H4a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1zm-5-2a1 1 0 1 1 0 2h-2V6a1 1 0 0 1 2-1zM9 5a1 1 0 0 1 2 1v1H9a1 1 0 1 1 0-2zM5 9h6v1H5zm2 3h4v7H7zm6 7v-7h4v7zm6-9h-6V9h6z',
+    jam: 'M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
+    netadd: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm5 11h-4v4h-2v-4H7v-2h4V7h2v4h4z',
+    netdel: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-2 15-5-5 1.4-1.4 3.6 3.6 7.6-7.6L19 8z',
+    netdl: 'M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3 1.4 1.42L12 17.41l-5.7-5.7 1.4-1.42 3.3 3.3V4a1 1 0 0 1 1-1zM5 19h14v2H5z',
+    goqueue: 'M15 6H3v2h12zm0 4H3v2h12zM3 16h8v-2H3zM17 6v8.18A3 3 0 1 0 19 17V8h3V6z',
+    artist: 'M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z',
+    album: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 14.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-5.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z',
+    radio: 'M12 11a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 2a6 6 0 1 0-9 5.19l1-1.74A4 4 0 1 1 16 13a4 4 0 0 1-2 3.45l1 1.74A6 6 0 0 0 18 13zM12 3A10 10 0 0 0 7 21.65l1-1.73a8 8 0 1 1 8 0l1 1.73A10 10 0 0 0 12 3z',
+    sleep: 'M12.3 22A10 10 0 0 1 9.7 2.3a8 8 0 0 0 12 12A10 10 0 0 1 12.3 22z',
+  }
+  P.jamreq = P.jam
+  const QUICK = { queue: 'A la fila', share: 'Compartir', dedica: 'Dedicar' }
+  const buildSheet = () => {
+    if (menu.hidden || menu.querySelector('.m-sheet-grab')) return
+    const grab = document.createElement('div')
+    grab.className = 'm-sheet-grab'
+    menu.prepend(grab)
     const s = menu._song
+    if (!s) return
+    const likeBtn = menu.querySelector('[data-act=like]')
+    const liked = /Quitar/.test(likeBtn?.textContent || '')
     const head = document.createElement('div')
     head.className = 'm-sheet-head'
     head.innerHTML = `<div class="m-sheet-cover">${s.cover ? `<img src="${s.cover}" alt="">` : ''}</div>
-      <div><b>${esc(s.title || '')}</b><span>${esc(s.artist || '')}</span></div>`
-    menu.prepend(head)
-  }).observe(menu, { attributes: true, attributeFilter: ['hidden'] })
+      <div><b>${esc(s.title || '')}</b><span>${esc(s.artist || '')}</span></div>
+      <button class="m-sheet-like${liked ? ' on' : ''}" data-act="like" aria-label="${liked ? 'Quitar de Tus me gusta' : 'Agregar a Tus me gusta'}">${icon(liked ? P.heartFill : P.heart)}</button>`
+    likeBtn?.remove()
+    const quick = document.createElement('div')
+    quick.className = 'm-sheet-quick'
+    for (const [k, label] of Object.entries(QUICK)) {
+      const b = menu.querySelector(`button[data-act=${k}]`)
+      if (!b) continue
+      b.innerHTML = icon(P[k]) + `<span>${label}</span>`
+      quick.append(b)
+    }
+    for (const b of menu.querySelectorAll('button[data-act]:not(.m-sheet-like)')) {
+      if (b.parentNode === quick || !P[b.dataset.act]) continue
+      b.innerHTML = icon(P[b.dataset.act]) + `<span>${esc(b.textContent)}</span>`
+      b.classList.add('m-sheet-row')
+    }
+    grab.after(head, quick)
+    const info = menu.querySelector('.ctx-info')
+    if (info) info.classList.add('m-sheet-info')
+  }
+  new MutationObserver(() => {
+    body.classList.toggle('m-sheet', !menu.hidden)
+    menu.style.transform = ''
+    buildSheet()
+  }).observe(menu, { attributes: true, attributeFilter: ['hidden'], childList: true })
+  // Deslizar hacia abajo para cerrarla (desde arriba de la hoja)
+  let y0 = null, dy = 0
+  menu.addEventListener('touchstart', e => { if (menu.scrollTop <= 0) { y0 = e.touches[0].clientY; dy = 0; menu.style.transition = 'none' } }, { passive: true })
+  menu.addEventListener('touchmove', e => {
+    if (y0 == null) return
+    dy = e.touches[0].clientY - y0
+    if (dy > 0 && menu.scrollTop <= 0) menu.style.transform = `translateY(${dy}px)`
+  }, { passive: true })
+  menu.addEventListener('touchend', () => {
+    if (y0 == null) return
+    y0 = null
+    menu.style.transition = 'transform .2s ease-out'
+    if (dy > 90) { menu.style.transform = 'translateY(100%)'; setTimeout(() => window.closeMenu?.(), 180) }
+    else menu.style.transform = ''
+  })
 }
 
 // ── Reproduciendo y Fila de reproducción como Spotify ──

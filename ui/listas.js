@@ -231,6 +231,9 @@ function openCollection(keepScroll = false) {
 
   const cv = $('col-cover')
   cv.className = 'col-cover' + (c.round ? ' round' : '')
+  // en el teléfono todas van a todo lo ancho: las de ícono (Tus me gusta…) con su degradado y las demás con la portada
+  $('view-collection').dataset.tile = c.tile || ''
+  $('view-collection').dataset.hero = c.round ? 'round' : c.tile ? 'tile' : 'wide'
   cv.style.background = c.bg || ''
   if (c.mosaic) {
     fillMosaic(cv, c.mosaic, c.songs, c.color)
