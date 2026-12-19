@@ -239,6 +239,7 @@ public class InternetPlugin extends Plugin {
                                     link = fresh;
                                     continue;
                                 }
+                                if (r.code() == 429 || r.code() >= 500) throw new java.io.IOException("http " + r.code());   // pasajero: se reintenta
                                 if (r.code() != 206 && !(r.code() == 200 && done == 0)) throw new BadDownload("http " + r.code());
                                 String range = r.header("Content-Range");
                                 long size = range != null && range.contains("/") ? Long.parseLong(range.substring(range.lastIndexOf('/') + 1)) : r.body().contentLength();
@@ -252,7 +253,7 @@ public class InternetPlugin extends Plugin {
                         } catch (java.io.IOException e) {
                             // se fue la red un momento: se sigue donde iba (hasta 5 veces seguidas)
                             if (++fails > 5) throw new java.io.IOException("network: " + e.getMessage(), e);
-                            Thread.sleep(1500);
+                            Thread.sleep(1500L * fails);
                             continue;
                         }
                         fails = 0;

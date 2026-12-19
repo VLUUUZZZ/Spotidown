@@ -45,6 +45,12 @@ async function jamApply(m) {
       playList([s], 0, JAM_CTX)
       await new Promise(r => { audio.addEventListener('playing', r, { once: true }); setTimeout(r, 12000) })
       if (my !== jamRun || jam.role !== 'guest') return
+    } else if (playContext !== JAM_CTX) {
+      // ya la estabas oyendo: sigue sonando, pero al acabar manda el anfitrión y no la fila que traías
+      if (dj.on) djStop()
+      playContext = JAM_CTX; filtered = [currentSong]; currentIdx = 0
+      if (shuffle) buildShuffleQueue()
+      renderRight()
     }
     const target = m.pos + (m.playing ? (Date.now() - m.at) / 1000 : 0)
     if (Math.abs((audio.currentTime || 0) - target) > 2.5 && target < (getDur() || 1e9)) audio.currentTime = target

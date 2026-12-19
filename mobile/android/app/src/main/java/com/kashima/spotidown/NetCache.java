@@ -26,6 +26,7 @@ import java.util.Map;
 class NetCache {
     static File dir;
     private static final int KEEP = 5;
+    private static final long CHUNK = 1024 * 1024;   // por pedazos: de un jalón YouTube lo entrega a la velocidad de la canción
     private static final Map<String, NetCache> all = new LinkedHashMap<>(16, 0.75f, true);
 
     final String id;
@@ -67,7 +68,7 @@ class NetCache {
     private HttpURLConnection open(long from) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setRequestProperty("User-Agent", NetDownloader.UA);
-        c.setRequestProperty("Range", "bytes=" + from + "-");
+        c.setRequestProperty("Range", "bytes=" + from + "-" + (total > 0 ? Math.min(from + CHUNK, total) - 1 : from + CHUNK - 1));
         c.setConnectTimeout(10000);
         c.setReadTimeout(15000);
         return c;
@@ -111,16 +112,21 @@ class NetCache {
                             throw new IOException("http " + code);
                         }
                         if (code != 206 && !(code == 200 && have == 0)) { c.disconnect(); c = null; throw new IOException("http " + code); }
+                        String cr = c.getHeaderField("Content-Range");   // otro pedazo que el pedido: no se escribe
+                        if (code == 206 && cr != null && !cr.startsWith("bytes " + have + "-")) throw new IOException("otro rango: " + cr);
                     }
                     InputStream in = c.getInputStream();
                     int n;
-                    while ((n = in.read(buf)) > 0) {
+                    long before = have;
+                    while (have < total && (n = in.read(buf, 0, (int) Math.min(buf.length, total - have))) > 0) {
                         out.seek(have);
                         out.write(buf, 0, n);
                         synchronized (lock) { have += n; lock.notifyAll(); }
                         lastProgress = System.currentTimeMillis();
                     }
                     c.disconnect(); c = null;
+                    // contestó vacío: cuenta como falla (antes volvía a pedir sin parar ni un momento)
+                    if (have == before) throw new IOException("respuesta vacía");
                 } catch (IOException e) {
                     // se cayó la red (o cambió): se reintenta desde donde iba, hasta 2 min sin avanzar
                     if (c != null) { try { c.disconnect(); } catch (Exception ignored) {} c = null; }

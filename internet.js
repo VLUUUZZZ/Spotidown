@@ -279,6 +279,11 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, p
           if (++fails > 5) throw fail('rango', 'respuesta mala: ' + r.bad)
           await sleep(cacheOptions?.retryMs ?? 1500); continue
         }
+        if (r.status === 429 || r.status >= 500) {   // error pasajero de YouTube: se espera y sigue donde iba
+          log('descarga', `http ${r.status} en el byte ${done}`)
+          if (++fails > 5) throw fail('http', 'http ' + r.status)
+          await sleep((cacheOptions?.retryMs ?? 1500) * fails); continue
+        }
         if (!r.bytes?.length) {
           const rejected = (r.status === 403 || r.status === 410) && stillValid(url)
           log('descarga', `http ${r.status} en el byte ${done}${total > 0 ? ' de ' + total : ''}${rejected ? ' (rechazo: la dirección todavía valía)' : ''}`)

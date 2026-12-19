@@ -353,6 +353,20 @@ test('escuchar con amigos: el invitado pone la misma canción en el mismo segund
   assert.deepEqual(r, { song: true, synced: true, ctx: 'jam:' })
 })
 
+test('escuchar con amigos: si ya estabas oyendo esa canción no se corta y tu fila deja de mandar', { skip }, async () => {
+  const r = await page(`
+    const local = allSongs.filter(s => !s.online)
+    playList(local, 1, SONGS_CTX)
+    for (let i = 0; i < 40 && !(audio.currentTime > 0.3); i++) await new Promise(r => setTimeout(r, 100))
+    const src = audio.src
+    jam.role = 'guest'
+    await jamApply({ song: jamSongOf(local[1]), pos: audio.currentTime, at: Date.now(), playing: true })
+    const res = { same: currentSong === local[1] && audio.src === src && !audio.paused, ctx: playContext?.key, next: upcoming(5).length }
+    jam.role = null; audio.pause()
+    return res`)
+  assert.deepEqual(r, { same: true, ctx: 'jam:', next: 0 })
+})
+
 test('si fallan 3 canciones de internet seguidas avisa una vez y sigue con las descargadas', { skip }, async () => {
   const r = await page(`
     __notes.length = 0

@@ -71,9 +71,23 @@ async function listedUri(path) {
 // En pedazos de 2 MB a un archivo .part (la biblioteca no lo ve a medias) que al terminar toma su nombre.
 // Si se va la red un momento sigue donde iba; si YouTube la rechaza, se pide otra dirección
 let dlChain = Promise.resolve()
+const DOCS = { directory: Directory.Documents }
+const inFolder = async () => (await Filesystem.readdir({ path: 'Spotidown', ...DOCS }).catch(() => ({ files: [] }))).files
+// Restos de descargas que se quedaron a medias porque la app se cerró (una vez, antes de la primera descarga)
+let cleaned = null
+const cleanParts = () => (cleaned ||= inFolder().then(files => Promise.all(files.filter(f => /^\..+\.part$/.test(f.name))
+  .map(f => Filesystem.deleteFile({ path: 'Spotidown/' + f.name, ...DOCS }).catch(() => {})))))
+// Otra canción que se llama igual no se borra: la nueva queda como "… (2)" (como en Android y la compu)
+async function freePath(base, ext) {
+  const taken = new Set((await inFolder()).map(f => f.name.normalize('NFC').toLowerCase()))
+  let name = `${base}.${ext}`
+  for (let i = 2; taken.has(name.normalize('NFC').toLowerCase()); i++) name = `${base} (${i}).${ext}`
+  return 'Spotidown/' + name
+}
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 async function downloadNow({ id, name }) {
-  const dir = { directory: Directory.Documents }, part = `Spotidown/.${id}.part`
+  const dir = DOCS, part = `Spotidown/.${id}.part`
+  await cleanParts()
   let { f, url } = await audioFor(id)
   let done = 0, total = 0, renewed = 0, fails = 0, last = -1
   const restart = async () => { done = 0; total = 0; await Filesystem.writeFile({ path: part, ...dir, data: '', recursive: true }) }
@@ -95,6 +109,10 @@ async function downloadNow({ id, name }) {
         if (f.itag !== before) await restart()   // otro formato: los pedazos no cuadran
         continue
       }
+      if (r.status === 429 || r.status >= 500) {   // error pasajero de YouTube: se espera y sigue
+        if (++fails > 5) throw new Error('http ' + r.status)
+        await sleep(1500 * fails); continue
+      }
       if (r.status !== 206 && r.status !== 200) throw new Error('http ' + r.status)
       const [, from, size] = /bytes (\d+)-\d+\/(\d+)/.exec(r.range) || [, r.status === 200 ? 0 : done, r.status === 200 ? r.size : 0]
       if (!r.size || +from !== done || (total && +size !== total)) {
@@ -109,7 +127,7 @@ async function downloadNow({ id, name }) {
       const pct = Math.min(100, Math.floor(done * 100 / total))
       if (pct !== last) listeners.downloadProgress.forEach(cb => cb({ id, pct: last = pct }))
     }
-    const path = `Spotidown/${safeName(name || id)}.${isM4a(f) ? 'm4a' : 'webm'}`
+    const path = await freePath(safeName(name || id), isM4a(f) ? 'm4a' : 'webm')
     await Filesystem.rename({ from: part, to: path, directory: Directory.Documents, toDirectory: Directory.Documents })
     return { path: await listedUri(path) }
   } catch (e) {

@@ -441,7 +441,7 @@ window.api = {
     // la carátula en su propio archivo (dentro de un solo JSON hacía lenta la app al abrir)
     let cover = null
     try {
-      const r = await CapacitorHttp.get({ url: song.cover, responseType: 'blob' })
+      const r = await CapacitorHttp.get({ url: song.cover, responseType: 'blob', connectTimeout: 10000, readTimeout: 15000 })
       if (r.status === 200 && r.data) {
         const file = 'covers-net/' + song.id + '.jpg'
         await Filesystem.writeFile({ path: file, directory: Directory.Data, data: r.data, recursive: true })
@@ -581,12 +581,14 @@ window.api = {
     const c = cache[k]
     if (c && Date.now() - c.at < 30 * 864e5) return c.info
     try {
-      const r = await CapacitorHttp.get({ url: 'https://api.deezer.com/search/artist?limit=1&q=' + encodeURIComponent(name) })
+      const r = await CapacitorHttp.get({ url: 'https://api.deezer.com/search/artist?limit=1&q=' + encodeURIComponent(name), connectTimeout: 10000, readTimeout: 10000 })
       const a = (typeof r.data === 'string' ? JSON.parse(r.data) : r.data)?.data?.[0]
       const same = x => x.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '')
       const info = a && same(a.name) === same(k) ? { name: a.name, picture: a.picture_xl, fans: a.nb_fan } : null
       cache[k] = { info, at: Date.now() }
-      localStorage.setItem(key, JSON.stringify(cache))
+      // los 400 más recientes; y si no hay espacio para guardarla, igual se muestra
+      const keep = Object.entries(cache).sort((x, y) => y[1].at - x[1].at).slice(0, 400)
+      try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(keep))) } catch {}
       return info
     } catch { return null }   // sin internet
   },

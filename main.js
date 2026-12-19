@@ -502,7 +502,7 @@ ipcMain.on('dj-voice-log', (_, e) => {
   const file = path.join(app.getPath('userData'), 'dj-cortes.json')
   let log = []
   try { log = JSON.parse(fs.readFileSync(file, 'utf8')) } catch {}
-  try { fs.writeFileSync(file, JSON.stringify([...log, { at: Date.now(), ...e }].slice(-100))) } catch {}
+  try { saveJson(file, [...log, { at: Date.now(), ...e }].slice(-100)) } catch {}
 })
 
 // hasKey: el DJ tiene cerebro (Gemini o Claude); gemini / claude: cuál de los dos está conectado
@@ -570,7 +570,7 @@ ipcMain.handle('yt-videos', async (_, artist, title, live) => {
   }).filter(Boolean).sort((x, y) => y.score - x.score)
   const ids = scored.filter(x => x.score >= 2).slice(0, 3).map(x => x.id)
   ytCache[key] = { ids, at: Date.now() }
-  try { fs.writeFileSync(YT_PATH, JSON.stringify(ytCache)) } catch {}
+  try { saveJson(YT_PATH, ytCache) } catch {}
   return ids
 })
 
@@ -611,7 +611,7 @@ ipcMain.handle('weather', async (_, city) => {
     const data = { city: loc.name, temp: Math.round(c.temperature_2m),
                    kind: rain ? 'lluvia' : feels >= 30 ? 'calor' : feels <= 14 ? 'frio' : null }
     weatherCache = { at: Date.now(), query: city, loc, data }
-    fs.writeFileSync(WEATHER_PATH, JSON.stringify(weatherCache))
+    saveJson(WEATHER_PATH, weatherCache)
     return data
   } catch {
     return null

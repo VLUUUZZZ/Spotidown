@@ -83,6 +83,26 @@ test('escuchar y descargar: si un cliente da una dirección que no sirve, usa el
   srv.closeAllConnections(); srv.close()
 })
 
+test('descargar: un error pasajero de YouTube (503, 429) no la cancela, sigue donde iba', async () => {
+  const data = Buffer.from(Array.from({ length: 3 * 1024 * 1024 }, (_, i) => (i * 31 + (i >> 10)) & 255))
+  let n = 0
+  const srv = http.createServer((q, s) => {
+    n++
+    if (n === 2 || n === 3) { s.writeHead(n === 2 ? 503 : 429); return s.end() }
+    const [, a, b] = /bytes=(\d+)-(\d+)/.exec(q.headers.range)
+    const end = Math.min(+b, data.length - 1)
+    s.writeHead(206, { 'content-type': 'audio/mp4', 'content-range': `bytes ${a}-${end}/${data.length}` })
+    s.end(data.subarray(+a, end + 1))
+  })
+  await new Promise(ok => srv.listen(0, '127.0.0.1', ok))
+  const tube = { getBasicInfo: async () => ({ streaming_data: { adaptive_formats: [fmt(128, 'audio/mp4', `http://127.0.0.1:${srv.address().port}/a`)] } }) }
+  const { dir, musicDir } = setup(tube)
+  fs.writeFileSync(path.join(dir, 'net-lyrics.json'), JSON.stringify({ 'yt:idididid001': '' }))   // (no busca la letra en internet)
+  const net = createInternet({ dir, musicDir, connect: async () => tube, cacheOptions: { retryMs: 10 } })
+  const r = await net.download({ id: 'idididid001', path: 'yt:idididid001', title: 'Uno', artist: 'A' }).finally(() => { srv.closeAllConnections(); srv.close() })
+  assert.ok(fs.readFileSync(r.path).equals(data))
+})
+
 test('si YouTube pide verificar, se pausa 30 min sin pedirle nada más', async () => {
   let calls = 0
   const { net } = setup({ getBasicInfo: async () => { calls++; return { playability_status: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' } } },
