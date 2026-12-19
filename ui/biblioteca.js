@@ -206,6 +206,7 @@ window.sd = {
   // El color de fondo de la página sacado de una imagen (la foto del artista en el celular)
   heroFromImage: src => { const vk = viewKey(view); coverColor(src).then(col => { if (viewKey(view) === vk) setHeroColor(tone(col, 0.32)) }) },
   get currentSong() { return currentSong },
+  get filtered() { return filtered }, get currentIdx() { return currentIdx },   // (la fila: la pastilla de "Siguiente" del celular)
   get playContext() { return playContext },
   get shuffle() { return shuffle },
   get lyricNow() { return curLyric >= 0 ? lyricLines[curLyric]?.text || '' : '' },

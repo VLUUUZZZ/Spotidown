@@ -881,3 +881,17 @@ html.mobile #view-collection[data-hero=wide] .col-info, html.mobile #view-collec
 /* Las listas (Tus me gusta, álbumes, artistas…) sólo se mueven para arriba y abajo: si algo se sale tantito del
    ancho, ya no aparece la línea de abajo ni se puede arrastrar la página de lado */
 html.mobile #col-scroll, html.mobile #view-collection { overflow-x: hidden; overscroll-behavior-x: none; touch-action: pan-y; }
+
+/* Anterior / siguiente / play: al tocarlos se encogen con un círculo detrás y hacen un pulso, y arriba de los
+   controles sale una pastilla con lo que va a sonar */
+html.mobile #btn-prev, html.mobile #btn-next, html.mobile #btn-play { transition: transform .12s ease, background-color .12s ease; border-radius: 50%; }
+html.mobile #btn-prev:active, html.mobile #btn-next:active { transform: scale(.82); background-color: rgba(255,255,255,.16); }
+html.mobile #btn-play:active { transform: scale(.88); }
+html.mobile .m-tap { animation: mtap .32s ease-out; }
+@keyframes mtap { 0% { transform: scale(.8); } 60% { transform: scale(1.1); } 100% { transform: scale(1); } }
+.m-skip-pill { position: fixed; z-index: 80; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 150px); transform: translate(-50%, 12px);
+  max-width: 82vw; padding: 9px 16px; border-radius: 999px; background: rgba(28,28,28,.94); color: #fff; font-size: 14px; font-weight: 700;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 8px 24px rgba(0,0,0,.45);
+  opacity: 0; pointer-events: none; transition: opacity .18s ease, transform .18s ease; }
+.m-skip-pill.on { opacity: 1; transform: translate(-50%, 0); }
+
