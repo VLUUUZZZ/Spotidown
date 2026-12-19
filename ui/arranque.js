@@ -85,7 +85,15 @@ for (const id of ['bar-cover', 'np-cover', 'lyr-cover']) {
   })
 }
 document.addEventListener('mousedown', e => { if (!ctxMenu.hidden && !ctxMenu.contains(e.target)) closeMenu() })
-document.addEventListener('scroll', e => { if (!ctxMenu.contains(e.target)) closeMenu() }, true)   // (no al recorrer el propio menú en el teléfono)
+// Recorrer la página cierra el menú, pero sólo si lo recorres tú (rueda, dedo, teclado): la letra avanza sola y se
+// desplazaba a cada línea, y el menú de ⋮ se cerraba solito mientras sonaba la canción. En el teléfono el menú es una
+// hoja que se cierra tocando afuera o deslizándola hacia abajo: ahí recorrer no la cierra
+let userScrollAt = 0
+for (const ev of ['wheel', 'touchmove', 'keydown']) document.addEventListener(ev, () => { userScrollAt = Date.now() }, { capture: true, passive: true })
+document.addEventListener('scroll', e => {
+  if (MOBILE_UI || ctxMenu.contains(e.target) || Date.now() - userScrollAt > 600) return
+  closeMenu()
+}, true)
 window.addEventListener('blur', closeMenu)
 
 // ── Ajustes: API key de Last.fm ───────────────────────────────────────────────
@@ -234,7 +242,7 @@ document.addEventListener('keydown', e => {
 
   if (e.code === 'Space') { e.preventDefault(); togglePlay() }
   else if (e.ctrlKey && e.key === 'ArrowRight') nextSong()
-  else if (e.ctrlKey && e.key === 'ArrowLeft')  prevSong()
+  else if (e.ctrlKey && e.key === 'ArrowLeft')  userPrev()
   else if (e.ctrlKey && e.key === 'ArrowUp')    { e.preventDefault(); setVolume(volume + 0.1) }
   else if (e.ctrlKey && e.key === 'ArrowDown')  { e.preventDefault(); setVolume(volume - 0.1) }
   else if (e.altKey && e.key === 'ArrowLeft')   goBack()

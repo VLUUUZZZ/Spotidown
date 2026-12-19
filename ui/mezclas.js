@@ -131,10 +131,27 @@ const nextByMix = () => { mixAuto = true; try { nextSong() } finally { mixAuto =
 // Pausa del usuario (botón, notificación, audífonos): se suelta la mezcla y se pausa
 function userPause() { mixer.cancel(); netHold(); audio.pause() }
 // "Siguiente" del usuario: cambio rápido y suave de ~1 s si hay siguiente en la lista
-function userNext() {
+async function userNext() {
   noteSkip()
-  if (mixOn && !audio.paused && currentSong && upcoming(1).length) mixer.quick(nextByMix)
+  if (mixOn && !audio.paused && currentSong && upcoming(1).length) mixer.quick(nextByMix, { src: await localCopy(), fallback: nextSong })
   else { mixer.cancel(); nextSong() }
+}
+// La que suena, ya bajada al teléfono (la tornamesa la toma de ahí, sin esperar a internet)
+const localCopy = () => currentSong?.online ? netLocalFor(currentSong.id) : Promise.resolve(null)
+// "Anterior" del usuario: si ya avanzó más de 3 s, regresa al inicio bajando y subiendo el volumen; si no, a la
+// anterior con el mismo cambio suave de "siguiente" (antes era un corte seco)
+async function userPrev() {
+  if (!filtered.length) return
+  if (audio.currentTime > 3 || !hasPrev()) {
+    mixer.cancel()
+    const g = gainNode.gain, now = audioCtx.currentTime
+    if (audio.paused) { audio.currentTime = 0; return }
+    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.setTargetAtTime(0, now, 0.04)
+    setTimeout(() => { audio.currentTime = 0; const t = audioCtx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(0, t); g.setTargetAtTime(musicLevel() * (dj.speaking ? 0.2 : 1), t, 0.08) }, 160)
+    return
+  }
+  if (mixOn && !audio.paused && currentSong) mixer.quick(() => { mixAuto = true; try { goPrev() } finally { mixAuto = false } }, { src: await localCopy(), fallback: goPrev })
+  else { mixer.cancel(); goPrev() }
 }
 // Álbum que se pega (en vivo, conceptual): la siguiente es del mismo álbum, va justo después en la
 // lista y la que suena no termina en silencio → no se mezcla

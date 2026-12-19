@@ -136,7 +136,7 @@ $('btn-max').addEventListener('click',   () => api.winMaximize())
 $('btn-close').addEventListener('click', () => api.winClose())
 
 $('btn-play').addEventListener('click',    togglePlay)
-$('btn-prev').addEventListener('click',    prevSong)
+$('btn-prev').addEventListener('click',    () => userPrev())
 $('btn-next').addEventListener('click',    () => userNext())
 $('btn-shuffle').addEventListener('click', toggleShuffle)
 $('btn-repeat').addEventListener('click',  toggleRepeat)

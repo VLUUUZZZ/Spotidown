@@ -103,9 +103,9 @@ function loadAndPlay(idx) {
   // cortarla y la nueva entra subiendo (antes era un corte seco y la nueva arrancaba de golpe)
   if (!audio.paused && !mixAuto && !audio.ended) {
     const my = netLoad, g = gainNode.gain, now = audioCtx.currentTime
-    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.setTargetAtTime(0, now, 0.04)
+    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.setTargetAtTime(0, now, 0.07)
     fadeInNext = true
-    setTimeout(() => { if (my === netLoad && song === currentSong) startSong(song) }, 160)
+    setTimeout(() => { if (my === netLoad && song === currentSong) startSong(song) }, 260)
     return
   }
   startSong(song)
@@ -118,7 +118,7 @@ audio.addEventListener('playing', () => {
   fadeInNext = false
   const g = gainNode.gain, now = audioCtx.currentTime
   g.cancelScheduledValues(now); g.setValueAtTime(0, now)
-  g.setTargetAtTime(musicLevel() * (dj.speaking ? 0.2 : 1), now, 0.12)
+  g.setTargetAtTime(musicLevel() * (dj.speaking ? 0.2 : 1), now, 0.18)
 })
 
 function startSong(song) {
@@ -627,6 +627,10 @@ function prevSong() {
   if (!filtered.length) return
   mixer.cancel()
   if (audio.currentTime > 3) { audio.currentTime = 0; return }
+  goPrev()
+}
+const hasPrev = () => shuffle && shuffleQueue.length ? shufflePos > 0 : currentIdx > 0 || repeatMode === 1
+function goPrev() {
   if (shuffle && shuffleQueue.length) {
     const prev = shufflePos - 1
     if (prev >= 0) { shufflePos = prev; loadAndPlay(shuffleQueue[prev]) }

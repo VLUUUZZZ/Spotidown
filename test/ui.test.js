@@ -520,6 +520,51 @@ test('en pausa el audio de la app se apaga en la compu (batería), pero no en el
   assert.equal(r, 'suspended')
 })
 
+test('el menú de ⋮ no se cierra cuando la letra avanza sola; sí cuando recorres la página', { skip }, async () => {
+  const r = await page(`
+    const s = allSongs.find(x => x.title === 'Prueba Uno')
+    navigate({ name: 'lyrics' })
+    openSongMenu(s, 200, 200)
+    await new Promise(r => setTimeout(r, 300))
+    const abierto = () => !ctxMenu.hidden
+    const box = document.getElementById('lyrics-scroll') || document.querySelector('#view-lyrics [class*=scroll]') || document.getElementById('lyrics-inner').parentElement
+    box.scrollTop += 60; box.dispatchEvent(new Event('scroll'))
+    await new Promise(r => setTimeout(r, 300))
+    const trasLetra = abierto()
+    document.dispatchEvent(new WheelEvent('wheel', { deltaY: 100 })); box.dispatchEvent(new Event('scroll'))
+    await new Promise(r => setTimeout(r, 300))
+    return { trasLetra, trasRueda: abierto() }`)
+  assert.deepEqual(r, { trasLetra: true, trasRueda: false })
+})
+
+test('siguiente y anterior a mano: cambio suave, sin hueco de silencio, y anterior pasa de verdad a la anterior', { skip }, async () => {
+  const r = await page(`
+    const songs = allSongs.filter(s => !s.online).slice(0, 3)
+    window.__mix = mixOn; mixOn = true
+    playList(songs, 1, SONGS_CTX)
+    for (let i = 0; i < 60 && !(audio.currentTime > 4.5); i++) await new Promise(r => setTimeout(r, 100))
+    const buf = new Float32Array(analyser.fftSize)
+    const level = () => { analyser.getFloatTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v)); return m }
+    const measure = async (act, ms) => {
+      let gap = 0, longest = 0, t = performance.now()
+      act()
+      while (performance.now() - t < ms) { await new Promise(r => setTimeout(r, 20)); if (level() < 0.002) { gap += 20; longest = Math.max(longest, gap) } else gap = 0 }
+      return longest
+    }
+    const out = {}
+    out.siguiente = await measure(() => userNext(), 2600)
+    out.tras = currentSong.title
+    for (let i = 0; i < 60 && !(audio.currentTime > 1); i++) await new Promise(r => setTimeout(r, 100))
+    out.anterior = await measure(() => userPrev(), 2600)
+    out.trasAnterior = currentSong.title
+    audio.pause(); mixOn = __mix
+    return out`)
+  assert.equal(r.tras, 'Otra Cosa')
+  assert.equal(r.trasAnterior, 'Prueba Dos')
+  assert.ok(r.siguiente <= 120, 'silencio al darle siguiente: ' + r.siguiente + ' ms')
+  assert.ok(r.anterior <= 120, 'silencio al darle anterior: ' + r.anterior + ' ms')
+})
+
 test('carátula que ya no existe (iOS borró la caché): se vuelve a sacar de la canción', { skip }, async () => {
   const r = await page(`
     const s = allSongs.find(x => x.title === 'Prueba Dos'), good = s.cover

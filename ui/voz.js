@@ -3,7 +3,7 @@
 const WAKE_RE = /^(?:oye|hey|ey|ok|órale|orale)?[\s,]*(?:dj\s+|di\s*yei\s+)?(?:nat|nath|nata|natt|nad|naty|nati)\b[\s,.:]*/i
 const VOICE_CMDS = [
   [/^(?:pon |ponme )?(?:la )?(?:siguiente|que sigue)|^(?:s[aá]ltal[ae]|salta|cambia de canci[oó]n|otra canci[oó]n|quita esta)/, () => userNext()],
-  [/^(?:la )?anterior|^(?:regr[eé]sa(?:te|la)?|la de antes|vuelve a la otra)/, () => prevSong()],
+  [/^(?:la )?anterior|^(?:regr[eé]sa(?:te|la)?|la de antes|vuelve a la otra)/, () => userPrev()],
   [/^(?:pausa|p[aá]rale|det[eé]n|cállate|silencio|para la m[uú]sica)/, () => userPause()],
   [/^(?:sigue|reanuda|play|dale play|contin[uú]a|ponle)$/, () => { if (audio.paused) togglePlay() }],
   [/^(?:s[uú]bele|m[aá]s fuerte|m[aá]s volumen|sube (?:el )?volumen)/, () => setVolume(Math.min(1, volume + 0.15))],

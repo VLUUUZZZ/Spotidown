@@ -51,12 +51,15 @@
     }
 
     // La que suena pasa a la tornamesa sin que se note: misma posición (< 10 ms) y cruce de 60 ms
-    async function handover(my) {
-      deck.crossOrigin = audio.crossOrigin   // (de internet en escritorio: sin esto la tornamesa queda muda)
-      deck.src = audio.src; deck.playbackRate = 1
+    // src: el archivo ya bajado de esa canción (en el iPhone): si la tornamesa la volvía a pedir a internet tardaba y
+    // se oía un tropezón. fast (siguiente/anterior a mano): sin los brinquitos para empatar al milisegundo
+    async function handover(my, { src, fast = false } = {}) {
+      deck.crossOrigin = src ? null : audio.crossOrigin   // (de internet en escritorio: sin esto la tornamesa queda muda)
+      deck.src = src || audio.src; deck.playbackRate = 1
       deck.currentTime = audio.currentTime + 0.2
-      await deck.play()
-      for (let i = 0; i < 5 && my === token; i++) {
+      await Promise.race([deck.play(), wait(3000).then(() => { throw new Error('la tornamesa no arrancó') })])
+      for (let i = 0; i < (fast ? 1 : 5) && my === token; i++) {
+        if (fast && Math.abs(deck.currentTime - audio.currentTime) < 0.25) break
         const off = deck.currentTime - audio.currentTime
         if (Math.abs(off) < 0.008) break
         deck.currentTime -= off
@@ -182,12 +185,16 @@
     }
 
     // Tú le diste "siguiente": cambio suave de ~1 s, sin esperar ni empatar golpes
-    async function quick(startNext) {
+    // fallback: si la canción no se pudo pasar a la tornamesa, el cambio normal (baja suave y entra la otra) en vez del
+    // corte seco
+    async function quick(startNext, { src, fallback } = {}) {
       if (m.busy) reset()
       const my = ++token
       m.busy = true
+      const plain = () => { if (my === token) reset(); (fallback || startNext)() }
       try {
-        if (audio.paused || !audio.src || !await handover(my)) { if (my === token) reset(); startNext(); return 'done' }
+        if (audio.paused || !audio.src) { plain(); return 'done' }
+        if (!await handover(my, { src, fast: true }).catch(() => false)) { if (my === token) plain(); return 'done' }
         inEq.gain.setValueAtTime(0, audioCtx.currentTime)
         if (!await startIncoming(my, startNext)) { if (my === token) reset(); return 'cancelled' }
         const t0 = audioCtx.currentTime
@@ -197,7 +204,7 @@
         if (my === token) { deck.pause(); deck.removeAttribute('src'); deck.load(); m.busy = false }
         return 'done'
       } catch (e) {
-        if (my === token) { reset(); startNext() }
+        if (my === token) plain()
         return 'cancelled'
       }
     }

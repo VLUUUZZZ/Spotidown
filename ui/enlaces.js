@@ -14,7 +14,7 @@ function openLink(url) {
   const go = {
     dj: () => { if (!dj.on) djStart() },
     cambia: () => dj.on ? djSwitch() : djStart(),
-    siguiente: () => userNext(), anterior: () => prevSong(),
+    siguiente: () => userNext(), anterior: () => userPrev(),
     pausa: () => userPause(), play: () => { if (audio.paused) togglePlay() },
     voz: () => window.setHandsFree?.(true),
     paso: () => window.stepMenu ? window.stepMenu() : STEP.on || setStepMode(true),

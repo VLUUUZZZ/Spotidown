@@ -245,7 +245,7 @@ if ('mediaSession' in navigator) {
   const ms = navigator.mediaSession
   ms.setActionHandler('play',          () => { if (audio.paused) togglePlay() })
   ms.setActionHandler('pause',         () => userPause())
-  ms.setActionHandler('previoustrack', prevSong)
+  ms.setActionHandler('previoustrack', () => userPrev())
   ms.setActionHandler('nexttrack',     () => userNext())
   ms.setActionHandler('seekto',        d => { mixer.cancel(); audio.currentTime = d.seekTime })
   // Sin adelantar/regresar 10 s: así la pantalla de bloqueo (iPhone) pone anterior/siguiente canción

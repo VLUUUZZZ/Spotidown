@@ -1054,34 +1054,15 @@ function setupCollection() {
   fit()
 }
 
-// ── Que se note al tocar anterior / siguiente / play ──
-// Safari en el iPhone sólo pinta el efecto de "presionado" si la página escucha toques. Y al pasar de canción, mientras
-// la siguiente carga de internet, sale de una vez una pastilla con lo que va a sonar (antes no se sabía si le habías dado)
+// ── Que se note al tocar anterior / siguiente / play: el botón se ilumina ──
+// (Safari en el iPhone sólo pinta el efecto de "presionado" si la página escucha toques)
 function setupTapFeedback() {
   document.addEventListener('touchstart', () => {}, { passive: true })
-  let pill = null, hideT = 0
-  const show = text => {
-    if (!pill) { pill = document.createElement('div'); pill.className = 'm-skip-pill'; document.body.append(pill) }
-    pill.textContent = text
-    pill.classList.remove('on'); void pill.offsetWidth; pill.classList.add('on')
-    clearTimeout(hideT); hideT = setTimeout(() => pill.classList.remove('on'), 1600)
-  }
-  const sd = () => window.sd || {}
   for (const id of ['btn-next', 'btn-prev', 'btn-play']) {
     const b = $(id)
-    // (en captura: antes de que la canción cambie, para saber cuál va a sonar)
     b.addEventListener('click', () => {
       b.classList.remove('m-tap'); void b.offsetWidth; b.classList.add('m-tap')
-      setTimeout(() => b.classList.remove('m-tap'), 320)
-      const { filtered = [], currentIdx = -1, currentSong } = sd()
-      if (!currentSong) return
-      if (id === 'btn-next') {
-        const i = window.upcoming?.(1)?.[0]
-        show(i != null && filtered[i] ? '⏭  Siguiente: ' + filtered[i].title : '⏭  Buscando algo parecido…')
-      } else if (id === 'btn-prev') {
-        const audio = $('audio')
-        show(audio.currentTime > 3 || currentIdx <= 0 ? '⏮  Desde el inicio' : '⏮  ' + (filtered[currentIdx - 1]?.title || 'Anterior'))
-      }
+      setTimeout(() => b.classList.remove('m-tap'), 450)
     }, true)
   }
 }
