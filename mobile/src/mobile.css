@@ -844,26 +844,24 @@ html.mobile .player-bar { margin-bottom: 8px; }
 .m-hf-pill .mini-orb { width: 22px; height: 22px; opacity: 1; }
 .m-hf-pill b { margin-left: 4px; font-size: 16px; opacity: .7; }
 
-/* Tus me gusta y Todas las canciones: sin el cuadro con el ícono; su degradado a todo lo ancho
-   detrás del título (como Spotify), con el ícono grande y tenue a un lado */
+/* Tus me gusta y Todas las canciones: igual que un álbum (portada a todo lo ancho y el título encima), con su
+   degradado como portada y el ícono grande, blanco y centrado. Antes el corazón salía tenue y cortado en la orilla */
 html.mobile #view-collection[data-tile=tile-liked] { --tile-grad: linear-gradient(150deg, #450af5, #8e8ee5 65%, #c4efd9); }
 html.mobile #view-collection[data-tile=tile-songs] { --tile-grad: linear-gradient(150deg, #5a0a12, #e8333c); }
-html.mobile #view-collection[data-tile^=tile] #col-scroll {
-  background:
-    linear-gradient(rgba(18,18,18,0) 0, rgba(18,18,18,0) 140px, var(--panel) 330px) top / 100% 330px no-repeat local,
-    var(--tile-grad) top / 100% 330px no-repeat local,
-    var(--panel);
+html.mobile #view-collection[data-hero=tile] .col-hero { padding: 0; position: relative; gap: 0; min-height: 0; }
+html.mobile #view-collection[data-hero=tile] .col-cover {
+  width: 100%; height: min(100vw, 400px); align-self: stretch; border-radius: 0; box-shadow: none; opacity: 1;
+  background: var(--tile-grad) !important; display: grid; place-items: center; padding-bottom: 56px; box-sizing: border-box;
+  -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent);
 }
-html.mobile #view-collection[data-tile^=tile] .col-hero { position: relative; padding-top: 120px; min-height: 0; }
-html.mobile #view-collection[data-tile^=tile] .col-cover {
-  position: absolute; right: -18px; top: 46px; width: 170px; height: 170px; background: none !important;
-  box-shadow: none; opacity: .22; pointer-events: none; display: grid; place-items: center;
+html.mobile #view-collection[data-hero=tile] .col-cover svg {
+  width: min(42vw, 170px); height: min(42vw, 170px); color: #fff; fill: #fff; filter: drop-shadow(0 10px 28px rgba(0,0,0,.35));
 }
-html.mobile #view-collection[data-tile^=tile] .col-cover svg { width: 100%; height: 100%; }
-html.mobile #view-collection[data-tile^=tile] .col-title { font-size: 34px; font-weight: 800; letter-spacing: -.6px; text-shadow: 0 2px 16px rgba(0,0,0,.35); }
-html.mobile #view-collection[data-tile^=tile] .col-meta { color: rgba(255,255,255,.85); font-size: 14px; }
-html.mobile #view-collection[data-tile^=tile] .col-actions { justify-content: flex-start; gap: 14px; }
-html.mobile #view-collection[data-tile^=tile] #col-play { order: 0; margin-left: auto; }
+html.mobile #view-collection[data-hero=tile] .col-info { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 16px 10px; }
+html.mobile #view-collection[data-hero=tile] .col-title { font-size: 34px; font-weight: 800; letter-spacing: -.6px; text-shadow: 0 2px 14px rgba(0,0,0,.45); }
+html.mobile #view-collection[data-hero=tile] .col-meta { color: rgba(255,255,255,.9); font-size: 14px; text-shadow: 0 1px 8px rgba(0,0,0,.6); }
+html.mobile #view-collection[data-hero=tile] #col-search-wrap { position: absolute; top: 0; left: 0; right: 0; z-index: 2; }
+html.mobile #view-collection[data-hero=tile] #col-scroll { position: relative; }
 
 /* Álbumes, géneros, mixes, estilos y carpetas: la portada a todo lo ancho y el título encima
    (como la página del artista), en lugar del cuadro centrado */
