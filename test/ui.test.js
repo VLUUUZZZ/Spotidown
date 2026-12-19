@@ -510,6 +510,16 @@ test('si el almacenamiento se llena, los me gusta sí se guardan', { skip }, asy
   assert.equal(r, 5000)
 })
 
+test('en pausa el audio de la app se apaga en la compu (batería), pero no en el teléfono (el play de la pantalla de bloqueo)', { skip }, async () => {
+  assert.equal(await page(`return typeof MOBILE_UI !== 'undefined' && MOBILE_UI`), false)
+  const r = await page(`
+    playList([allSongs.find(s => s.title === 'Prueba Uno')], 0, SONGS_CTX)
+    for (let i = 0; i < 40 && !(audio.currentTime > 0.3); i++) await new Promise(r => setTimeout(r, 100))
+    audio.pause(); await new Promise(r => setTimeout(r, 5600))
+    return audioCtx.state`)
+  assert.equal(r, 'suspended')
+})
+
 test('carátula que ya no existe (iOS borró la caché): se vuelve a sacar de la canción', { skip }, async () => {
   const r = await page(`
     const s = allSongs.find(x => x.title === 'Prueba Dos'), good = s.cover

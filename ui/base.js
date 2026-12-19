@@ -96,6 +96,9 @@ const gainNode = audioCtx.createGain()
 let ctxIdle = 0
 function audioIdleCheck() {
   clearTimeout(ctxIdle)
+  // En el teléfono no: iOS no deja volver a prender el audio sin un toque en la app, y el play de la pantalla de
+  // bloqueo (o de los audífonos) arrancaba la canción sin sonido y se volvía a pausar al instante
+  if (typeof MOBILE_UI !== 'undefined' && MOBILE_UI) return
   ctxIdle = setTimeout(() => {
     if (audio.paused && !dj.speaking && !dj.thinking && audioCtx.state === 'running') audioCtx.suspend()
   }, 5000)
