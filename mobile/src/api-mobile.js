@@ -460,7 +460,7 @@ window.api = {
     const r = await Internet.stream({ id, quality: localStorage.getItem('sd.netQuality')?.replace(/"/g, '') || 'normal' })
     // en el iPhone por la propia app (NetProxy en AppDelegate.swift): directo a googlevideo el motor de
     // audio la recibía en silencio (otro dominio)
-    if (IOS) return { ...r, url: 'spotidown://net?u=' + encodeURIComponent(r.url) }
+    if (IOS) return r.local ? r : { ...r, url: 'spotidown://net?u=' + encodeURIComponent(r.url) }
     // con el id: la app la baja completa mientras suena (NetCache.java) y un cambio de red no la para
     return { ...r, url: location.origin + '/_net_?u=' + encodeURIComponent(r.url) + '&id=' + encodeURIComponent(id) }
   },
