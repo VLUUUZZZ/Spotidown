@@ -27,7 +27,7 @@ const SONGS = [
 const LRC = n => `[00:00.50]Primera línea ${n}\n[00:02.00]Segunda línea ${n}\n[00:04.00]Tercera línea ${n}\n[00:30.00]Última línea ${n}`
 
 let tmp, proc, ws, id = 0
-const pending = new Map(), errors = []
+const pending = new Map(), errors = [], cspErrors = []
 
 function freePort() {
   return new Promise(ok => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => ok(p)) }) })
@@ -83,10 +83,12 @@ before(async () => {
   await new Promise((ok, bad) => { ws.on('open', ok); ws.on('error', bad) })
   ws.on('message', raw => {
     const m = JSON.parse(raw)
+    if (m.method === 'Log.entryAdded' && /Content Security Policy/i.test(m.params.entry.text)) cspErrors.push(m.params.entry.text)
     if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text)
     if (pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id) }
   })
   await send('Runtime.enable')
+  await send('Log.enable')
   // los avisos de la app (notify) quedan a la mano para revisarlos
   await page(`window.__notes = []; window.addEventListener('sd-note', e => __notes.push(e.detail)); return true`)
   await until(`return typeof allSongs !== 'undefined' && allSongs.filter(s => !s.online).length === ${SONGS.length}`, 20000)
@@ -493,6 +495,28 @@ test('si el almacenamiento se llena, los me gusta sí se guardan', { skip }, asy
   assert.equal(r, 5000)
 })
 
+test('seguridad: sólo se leen canciones de tu carpeta, la ventana no se va a otra página ni abre ventanas', { skip }, async () => {
+  const r = await page(`
+    const tryIt = p => p.then(() => 'leyó', e => String(e.message).includes('no permitido') ? 'rechazado' : 'otro: ' + e.message)
+    const mine = allSongs.find(s => !s.online).path, dir = mine.slice(0, mine.lastIndexOf('/'))
+    const out = {
+      cancion: await tryIt(api.fileBytes(mine)),
+      passwd: await tryIt(api.fileBytes('/etc/passwd')),
+      subirCarpetas: await tryIt(api.readMeta(dir + '/../../../../etc/hosts.mp3')),
+      fueraDeMusica: await tryIt(api.readAudio('/usr/share/sounds/x.mp3')),
+      relativa: await tryIt(api.fileBytes('musica/a.mp3')),
+    }
+    // código metido en la página (como haría un ataque): la política de contenido no lo deja correr
+    const sc = document.createElement('script'); sc.textContent = 'window.__inyectado = 1'; document.body.append(sc)
+    out.inyeccionBloqueada = window.__inyectado === undefined
+    out.ventana = window.open('https://example.com') === null
+    location.href = 'https://example.com'
+    await new Promise(r => setTimeout(r, 800))
+    out.sigueEnLaApp = location.protocol === 'file:' && typeof allSongs !== 'undefined'
+    return out`)
+  assert.deepEqual(r, { cancion: 'leyó', passwd: 'rechazado', subirCarpetas: 'rechazado', fueraDeMusica: 'rechazado', relativa: 'rechazado', inyeccionBloqueada: true, ventana: true, sigueEnLaApp: true })
+})
+
 test('paneles, menú y ajustes abren sin errores', { skip }, async () => {
   await page(`
     setRight('queue'); setRight('dj')
@@ -505,4 +529,8 @@ test('paneles, menú y ajustes abren sin errores', { skip }, async () => {
   await sleep(500)
   assert.deepEqual(await page(`return viewSongs.map(s => s.title).sort()`), ['Prueba Dos', 'Prueba Uno'])
   assert.deepEqual(errors, [])
+})
+
+test('la política de contenido no bloqueó nada de la app en todas las pruebas', { skip }, async () => {
+  assert.deepEqual(cspErrors.filter(t => !t.includes("'unsafe-inline'") || !/script/i.test(t)), [])   // (sólo la inyección de la prueba de seguridad)
 })

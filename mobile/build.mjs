@@ -45,6 +45,7 @@ need('</head>', '</head>')
 need('<script src="ui/base.js"></script>', 'los scripts de ui/')
 need('<script src="desk-ui.js"></script>', 'el script de desk-ui.js')
 html = html
+  .replace(/\s*<!-- Qué puede cargar[\s\S]*?-->\s*<meta http-equiv="Content-Security-Policy" data-desktop[^>]*>/, '')   // (sólo escritorio)
   .replace(/\s*<script src="desk-ui\.js"><\/script>/, '')   // sólo de escritorio (en el celular: mobile-ui.js)
   .replace('</head>', '  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">\n  <link rel="stylesheet" href="mobile.css">\n</head>')
   .replace('<script src="ui/base.js"></script>', '<script src="api-mobile.js"></script>\n  <script src="ui/base.js"></script>')

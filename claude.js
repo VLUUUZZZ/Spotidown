@@ -1,6 +1,7 @@
 const fs   = require('fs')
 const os   = require('os')
 const path = require('path')
+const saveJson = require('./save-json')
 const { spawn } = require('child_process')
 
 // Claude (claude -p de Claude Code, con la cuenta de la compu) como "cerebro" del DJ en lugar de
@@ -84,7 +85,7 @@ module.exports = function createClaude(dir) {
         }
       }
       settings.on = !!on
-      try { fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings)) } catch {}
+      try { saveJson(SETTINGS_PATH, settings) } catch {}
       return { ok: true }
     },
   }

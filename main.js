@@ -12,6 +12,37 @@ const createCoversHd = require('./covers-hd')
 const saveJson = require('./save-json')
 const { fork } = require('child_process')
 const { buildLrc } = require('./lyrics-gen')
+const { fileURLToPath } = require('url')
+
+// ── Quién puede pedirle cosas a esta parte de la app ──────────────────────────
+// Sólo la página de la app (su index.html, en el marco principal de su ventana). Si algún día otra página
+// llegara a cargarse ahí (un enlace, un video incrustado, una falla de seguridad en la interfaz), no podría
+// leer archivos ni usar las llaves guardadas
+const APP_PAGE = path.join(__dirname, 'index.html')
+function trusted(e) {
+  const f = e.senderFrame
+  if (!f || f !== e.sender.mainFrame || !f.url.startsWith('file:')) return false
+  try { return fileURLToPath(f.url.split(/[?#]/)[0]) === APP_PAGE } catch { return false }
+}
+const refuse = (ch, e) => console.warn('canal rechazado:', ch, 'desde', e.senderFrame?.url || '(sin marco)')
+function handle(ch, fn) {
+  ipcMain.handle(ch, (e, ...a) => { if (!trusted(e)) { refuse(ch, e); throw new Error('no permitido') } return fn(e, ...a) })
+}
+function on(ch, fn) {
+  ipcMain.on(ch, (e, ...a) => { if (!trusted(e)) { refuse(ch, e); return } fn(e, ...a) })
+}
+
+// ── Qué archivos se pueden leer ───────────────────────────────────────────────
+// Sólo canciones: dentro de tu carpeta de música (o las que encontró su escaneo, aunque sean accesos
+// directos a otro lado). Una ruta cualquiera ("/home/…/.ssh/id_rsa", "../../") se rechaza
+const inside = (dir, p) => { const r = path.relative(dir, p); return !!r && !r.startsWith('..') && !path.isAbsolute(r) }
+function songFile(p) {
+  if (typeof p !== 'string' || p.length > 4096 || p.includes('\0') || !path.isAbsolute(p) || path.resolve(p) !== p || !AUDIO_EXT.test(p)) return false
+  if (knownMtimes.has(p)) return true
+  if (!inside(MUSIC_DIR, p)) return false
+  try { return inside(fs.realpathSync(MUSIC_DIR), fs.realpathSync(p)) } catch { return true }   // (todavía no existe: no hay nada que leer)
+}
+function needSong(p) { if (!songFile(p)) throw new Error('archivo no permitido'); return p }
 
 // Pruebas de la interfaz (test/ui.test.js): datos y música en carpetas aparte, ventana escondida y sin
 // sonido, para no tocar tu biblioteca ni lo que tienes guardado
@@ -55,7 +86,7 @@ app.on('second-instance', (_, argv) => {
   if (link) toRenderer('open-link', link)
   else { if (win.isMinimized()) win.restore(); win.focus() }
 })
-ipcMain.handle('first-link', () => { const l = firstLink; firstLink = null; return l })
+handle('first-link', () => { const l = firstLink; firstLink = null; return l })
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -69,10 +100,20 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,         // la página no toca Node ni archivos: todo pasa por los canales de arriba
+      webviewTag: false,
       backgroundThrottling: !TEST,   // escondida, sin esto los relojes de la página van lentos
     }
   })
   win.loadFile('index.html')
+  // La ventana sólo muestra la app: ni se va a otra página ni abre ventanas nuevas (los enlaces van al
+  // navegador con openExternal, que sólo acepta https)
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (e, url) => {
+    try { if (url.startsWith('file:') && fileURLToPath(url.split(/[?#]/)[0]) === APP_PAGE) return } catch {}
+    e.preventDefault()
+  })
+  win.webContents.on('will-attach-webview', e => e.preventDefault())
   // Si la ventana truena (memoria, video) se vuelve a abrir sola; máximo 3 veces en 5 min
   let crashes = []
   win.webContents.on('render-process-gone', (_, d) => {
@@ -108,6 +149,14 @@ function createWindow() {
 app.whenReady().then(() => {
   if (!mainInstance) return
   protocol.handle('spotidown', req => internet.handle(req))
+  // Permisos: el micrófono (manos libres y dictado), copiar el código de "Escuchar con amigos" y lo que pida
+  // el video de fondo de YouTube. Nada más (ubicación, cámara, notificaciones, USB…)
+  const allowed = (perm, origin, details = {}) =>
+    (perm === 'media' && !(details.mediaTypes || []).includes('video') && origin.startsWith('file:')) ||
+    (perm === 'clipboard-sanitized-write' && origin.startsWith('file:')) ||
+    (perm === 'mediaKeySystem' && /^https:\/\/www\.youtube-nocookie\.com/.test(origin))
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb, details) => cb(allowed(perm, details.requestingUrl || wc.getURL(), details)))
+  session.defaultSession.setPermissionCheckHandler((wc, perm, origin, details) => allowed(perm, origin || details?.requestingUrl || '', details))
   // El reproductor incrustado de YouTube no carga sin "Referer" (la app es file://)
   session.defaultSession.webRequest.onBeforeSendHeaders(
     { urls: ['*://*.youtube-nocookie.com/*', '*://*.youtube.com/*'] },
@@ -117,6 +166,12 @@ app.whenReady().then(() => {
   watchMusicDir()
 })
 app.on('window-all-closed', () => app.quit())
+// Lo que ya estaba guardado también queda sólo para tu usuario (antes cualquiera en la compu podía leer tus llaves)
+app.whenReady().then(() => {
+  const dir = app.getPath('userData')
+  fs.promises.readdir(dir).then(list => Promise.all(list.filter(f => /\.(json|log)$/.test(f))
+    .map(f => fs.promises.chmod(path.join(dir, f), 0o600).catch(() => {})))).catch(() => {})
+})
 app.on('before-quit', () => { lastfm.flush(); musicinfo.flush(); artistInfo.flush(); saveAudio(); saveMix() })
 
 // ── Acceso directo en escritorio ──────────────────────────────────────────────
@@ -166,10 +221,10 @@ function watchMusicDir() {
 }
 
 // ── IPC: devolver directorio de música al renderer ────────────────────────────
-ipcMain.handle('get-music-dir', () => MUSIC_DIR)
+handle('get-music-dir', () => MUSIC_DIR)
 
 // ── IPC: caché de metadata ────────────────────────────────────────────────────
-ipcMain.handle('load-cache', async () => {
+handle('load-cache', async () => {
   try {
     const data = await fs.promises.readFile(CACHE_PATH, 'utf8')
     return JSON.parse(data)
@@ -178,7 +233,8 @@ ipcMain.handle('load-cache', async () => {
   }
 })
 
-ipcMain.handle('save-cache', async (_, cache) => {
+handle('save-cache', async (_, cache) => {
+  if (!cache || typeof cache !== 'object' || typeof cache.songs !== 'object') return
   try {
     saveJson(CACHE_PATH, cache)
   } catch (e) {
@@ -187,7 +243,7 @@ ipcMain.handle('save-cache', async (_, cache) => {
 })
 
 // ── IPC: escanear directorio de música ───────────────────────────────────────
-ipcMain.handle('scan-music', async () => {
+handle('scan-music', async () => {
   if (!fs.existsSync(MUSIC_DIR)) return []
   const results = []
   async function walk(d) {
@@ -255,7 +311,7 @@ function withNetMeta(filePath, m) {
 }
 
 // ── IPC: leer metadata de una canción ────────────────────────────────────────
-ipcMain.handle('read-meta', async (_, filePath) => withNetMeta(filePath, await readMeta(filePath)))
+handle('read-meta', async (_, filePath) => withNetMeta(filePath, await readMeta(needSong(filePath))))
 async function readMeta(filePath) {
   try {
     const { parseFile } = await import('music-metadata')
@@ -302,13 +358,13 @@ async function readMeta(filePath) {
 // ── IPC: Last.fm (géneros y radio) ───────────────────────────────────────────
 // hasKey: hay de dónde sacar géneros y similares (Last.fm con key, o si no Deezer + Claude)
 // lastfm: si la key de Last.fm está puesta; source: el nombre que se muestra
-ipcMain.handle('lastfm-status',  () => ({ hasKey: true, lastfm: lastfm.hasKey(), source: lastfm.hasKey() ? 'Last.fm' : 'Deezer y Claude' }))
-ipcMain.handle('lastfm-set-key', (_, key) => lastfm.setKey(key))
-ipcMain.handle('lastfm-cached',  () => lastfm.hasKey() ? lastfm.cached() : musicinfo.cached())
-ipcMain.handle('lastfm-tags',    (_, q) => lastfm.hasKey() ? lastfm.tags(q) : musicinfo.tags(q))
-ipcMain.handle('lastfm-similar', (_, q) => lastfm.hasKey() ? lastfm.similar(q) : musicinfo.similar(q))
+handle('lastfm-status',  () => ({ hasKey: true, lastfm: lastfm.hasKey(), source: lastfm.hasKey() ? 'Last.fm' : 'Deezer y Claude' }))
+handle('lastfm-set-key', (_, key) => lastfm.setKey(key))
+handle('lastfm-cached',  () => lastfm.hasKey() ? lastfm.cached() : musicinfo.cached())
+handle('lastfm-tags',    (_, q) => lastfm.hasKey() ? lastfm.tags(q) : musicinfo.tags(q))
+handle('lastfm-similar', (_, q) => lastfm.hasKey() ? lastfm.similar(q) : musicinfo.similar(q))
 // Artistas parecidos a uno ("A los fans también les gusta")
-ipcMain.handle('similar-artists', (_, name) => lastfm.hasKey() ? lastfm.similarArtists(name) : musicinfo.similarArtists(name))
+handle('similar-artists', (_, name) => lastfm.hasKey() ? lastfm.similarArtists(name) : musicinfo.similarArtists(name))
 
 
 // ── IPC: análisis de audio (género por canción y "huella" para la radio) ─────
@@ -352,7 +408,7 @@ function startAudioWorker() {
   return audioWorker
 }
 
-ipcMain.handle('audio-cached', () => loadAudio().songs)
+handle('audio-cached', () => loadAudio().songs)
 
 // ── IPC: análisis para las mezclas (ritmo, tono, dónde cantan). Lo hace la app (mix-analysis.js,
 // vox.js); aquí sólo se guarda por canción y se le dan los bytes del archivo (fetch no lee file://)
@@ -370,15 +426,17 @@ function saveMix() {
   if (!mixStore) return
   try { saveJson(MIX_PATH, mixStore) } catch (e) { console.error('mix save error:', e.message) }
 }
-ipcMain.handle('file-bytes', async (_, p) => { const b = await fs.promises.readFile(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) })
-ipcMain.handle('mix-cached', () => loadMix().songs)
-ipcMain.on('mix-save', (_, p, rec) => {
+handle('file-bytes', async (_, p) => { const b = await fs.promises.readFile(needSong(p)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) })
+handle('mix-cached', () => loadMix().songs)
+on('mix-save', (_, p, rec) => {
+  if (!songFile(p) || !rec || typeof rec !== 'object') return
   loadMix().songs[p] = rec
   if (!mixTimer) mixTimer = setTimeout(saveMix, 5000)   // a lo mucho un guardado cada 5 s
 })
 
 // files = toda la biblioteca [{ path, mtime }]: se limpia lo borrado y se encola lo nuevo
-ipcMain.handle('audio-analyze', (_, files) => {
+handle('audio-analyze', (_, files) => {
+  files = (Array.isArray(files) ? files : []).filter(f => songFile(f?.path)).map(f => ({ path: f.path, mtime: +f.mtime || 0 }))
   const store = loadAudio()
   const alive = new Set(files.map(f => f.path))
   for (const p of Object.keys(store.songs)) if (!alive.has(p)) delete store.songs[p]
@@ -396,21 +454,21 @@ ipcMain.handle('audio-analyze', (_, files) => {
 const wrap = fn => (_, ...a) => fn(...a).then(v => ({ ok: v }), e => ({ error: e.message }))
 
 // ── IPC: música de internet (internet.js) ────────────────────────────────────
-ipcMain.handle('net-search',   wrap((q, pages) => internet.search(q, pages)))
-ipcMain.handle('net-albums',   wrap(q => internet.albums(q)))
-ipcMain.handle('net-album',    wrap((id, title) => internet.album(id, title)))
-ipcMain.handle('net-related',  wrap(id => internet.related(id)))
-ipcMain.handle('net-state',    (_, id, quality) => internet.state(String(id), quality))
-ipcMain.handle('net-stream',   wrap((id, quality) => internet.stream(id, quality)))
-ipcMain.handle('net-download', wrap(song => internet.download(song)))
-ipcMain.handle('net-lyrics',   wrap(song => internet.lyrics(song)))
-ipcMain.handle('lyrics-find',  wrap(q => internet.findLyrics(q)))
+handle('net-search',   wrap((q, pages) => internet.search(q, pages)))
+handle('net-albums',   wrap(q => internet.albums(q)))
+handle('net-album',    wrap((id, title) => internet.album(id, title)))
+handle('net-related',  wrap(id => internet.related(id)))
+handle('net-state',    (_, id, quality) => internet.state(String(id), quality))
+handle('net-stream',   wrap((id, quality) => internet.stream(id, quality)))
+handle('net-download', wrap(song => internet.download(song)))
+handle('net-lyrics',   wrap(song => internet.lyrics(song)))
+handle('lyrics-find',  wrap(q => internet.findLyrics(q)))
 // ── Letra generada con Whisper (como subtítulos) ──
 // La ventana decodifica el audio (16 kHz, mono) y lo manda; Whisper corre en otro hilo que se cierra al
 // terminar (usa ~1.3 GB de RAM). Si la canción ya tiene letra sin tiempos, sólo se le ponen los tiempos.
 // Queda guardada como letra tuya (la puedes corregir con "Cambiar letra"). Una a la vez.
 let lyricsGenFor = null
-ipcMain.handle('lyrics-generate', wrap(async (songPath, pcm, plain) => {
+handle('lyrics-generate', wrap(async (songPath, pcm, plain) => {
   if (lyricsGenFor) throw new Error('ya se está generando la letra de otra canción')
   if (!(pcm instanceof Float32Array) || pcm.length < 16000 * 5) throw new Error('no se pudo leer el audio')
   // Whisper usa ~1.3 GB: con menos de 1.5 GB libres ahogaría la compu; se intenta la próxima vez
@@ -469,7 +527,7 @@ async function earHear(pcm, names) {
     w.send({ pcm, text: true, hint: `${names.length ? `Oye Nat, pon ${names.join(', ')}. ` : ''}Oye Nat, siguiente. Nat, pausa. Oye Nat, súbele. Nat, cambia de vibra. Oye Nat, pon corridos.` })
   }).finally(() => { clearTimeout(earIdle); earIdle = setTimeout(earClose, 3 * 60000) })
 }
-ipcMain.handle('voice-hear', wrap(async (pcm, names) => {
+handle('voice-hear', wrap(async (pcm, names) => {
   // artistas que más oyes: así entiende sus nombres
   names = (Array.isArray(names) ? names : []).slice(0, 8).map(n => String(n).replace(/[<>|]/g, '').slice(0, 30))
   if (!(pcm instanceof Float32Array) || pcm.length < 4000 || pcm.length > 16000 * 30) throw new Error('no se pudo leer el micrófono')
@@ -477,28 +535,32 @@ ipcMain.handle('voice-hear', wrap(async (pcm, names) => {
   earChain = run.catch(() => {})
   return run
 }))
-ipcMain.on('voice-stop', earClose)
+on('voice-stop', earClose)
 app.on('before-quit', earClose)
 
 // Los bytes de un archivo de audio de tu música (para decodificarlo en la ventana)
-ipcMain.handle('read-audio', wrap(async filePath => {
-  const f = String(filePath)
-  if (!AUDIO_EXT.test(f) || !path.isAbsolute(f)) throw new Error('no es un archivo de audio')
-  return fs.promises.readFile(f)
+handle('read-audio', wrap(async filePath => {
+  return fs.promises.readFile(needSong(filePath))
 }))
 // Escuchar con amigos: ntfy.sh no acepta mensajes de una página web (sí de la app): se mandan desde aquí
-ipcMain.handle('jam-send', async (_, topic, body) => {
+handle('jam-send', async (_, topic, body) => {
   if (!/^spotidown-jam-[a-z0-9]{6,12}$/.test(String(topic))) return false
   try { return (await fetch('https://ntfy.sh/' + topic, { method: 'POST', body: String(body).slice(0, 4000) })).ok } catch { return false }
 })
-ipcMain.handle('lyrics-mine',  (_, songPath) => internet.myLyrics(String(songPath)))
-ipcMain.handle('lyrics-set',   wrap(async (songPath, text) => internet.setMyLyrics(String(songPath), text)))
-ipcMain.handle('net-catalog',  () => internet.catalog())
-ipcMain.handle('net-catalog-save', (_, cat) => internet.saveCatalog(cat))
-ipcMain.handle('artist-info',  (_, name) => artistInfo.get(name))
-ipcMain.handle('hd-cover',     (_, song) => hdCover(song).catch(() => null))
+handle('lyrics-mine',  (_, songPath) => internet.myLyrics(String(songPath)))
+handle('lyrics-set',   wrap(async (songPath, text) => {
+  if (!/^yt:[\w-]{6,20}$/.test(songPath) && !songFile(songPath)) throw new Error('canción no válida')
+  return internet.setMyLyrics(songPath, String(text ?? '').slice(0, 200000))
+}))
+handle('net-catalog',  () => internet.catalog())
+handle('net-catalog-save', (_, cat) => internet.saveCatalog(cat))
+handle('artist-info',  (_, name) => artistInfo.get(name))
+handle('hd-cover',     (_, song) => {
+  if (!song || typeof song.path !== 'string' || (!song.online && !songFile(song.path))) return null
+  return hdCover({ path: song.path, mtime: +song.mtime || 0, title: String(song.title || ''), artist: String(song.artist || ''), album: String(song.album || ''), online: !!song.online }).catch(() => null)
+})
 // Cortes en la voz del DJ (las últimas 100 veces que habló), para saber si es el internet
-ipcMain.on('dj-voice-log', (_, e) => {
+on('dj-voice-log', (_, e) => {
   const file = path.join(app.getPath('userData'), 'dj-cortes.json')
   let log = []
   try { log = JSON.parse(fs.readFileSync(file, 'utf8')) } catch {}
@@ -506,15 +568,15 @@ ipcMain.on('dj-voice-log', (_, e) => {
 })
 
 // hasKey: el DJ tiene cerebro (Gemini o Claude); gemini / claude: cuál de los dos está conectado
-ipcMain.handle('gemini-status',  () => ({ hasKey: gemini.hasKey() || claude.isOn(), gemini: gemini.hasKey(), claude: claude.isOn() }))
-ipcMain.handle('claude-set-on',  (_, on) => claude.setOn(on))
-ipcMain.handle('gemini-set-key', (_, key) => gemini.setKey(key))
+handle('gemini-status',  () => ({ hasKey: gemini.hasKey() || claude.isOn(), gemini: gemini.hasKey(), claude: claude.isOn() }))
+handle('claude-set-on',  (_, on) => claude.setOn(on))
+handle('gemini-set-key', (_, key) => gemini.setKey(key))
 // engine: 'gemini' (Laomedeia, verificada antes de entregarla) o 'dalia' (Edge, sin límite)
 // Con Claude como cerebro y sin key de Gemini, la voz de Nat es Dalia
-ipcMain.handle('dj-say', wrap((text, engine) => engine === 'gemini' && gemini.hasKey() ? gemini.say(text) : voice.say(text)))
+handle('dj-say', wrap((text, engine) => engine === 'gemini' && gemini.hasKey() ? gemini.say(text) : voice.say(text)))
 // En vivo: el audio llega al renderer por pedazos ('dj-chunk') para que Nat hable al instante
-ipcMain.handle('dj-cached', (_, text) => gemini.cached(text))
-ipcMain.handle('dj-clean', (_, keep) => gemini.cleanup(keep))
+handle('dj-cached', (_, text) => gemini.cached(text))
+handle('dj-clean', (_, keep) => gemini.cleanup(keep))
 
 // ── IPC: video de fondo (tipo Canvas de Spotify) ─────────────────────────────
 // Se busca en YouTube leyendo la página de resultados (sin key ni límite diario). Se prefiere
@@ -544,7 +606,7 @@ async function ytSearch(q) {
   walk(JSON.parse(m[1]))
   return out
 }
-ipcMain.handle('yt-videos', async (_, artist, title, live) => {
+handle('yt-videos', async (_, artist, title, live) => {
   const key = 'v2|' + ytFold(artist) + '|' + ytFold(title)   // v2: con visualizers oficiales
   if (!ytCache) { try { ytCache = JSON.parse(fs.readFileSync(YT_PATH, 'utf8')) } catch { ytCache = {} } }
   const c = ytCache[key]
@@ -579,7 +641,7 @@ ipcMain.handle('yt-videos', async (_, artist, title, live) => {
 // Se guarda la ubicación y el clima se consulta como mucho cada 30 min.
 const WEATHER_PATH = path.join(app.getPath('userData'), 'weather.json')
 let weatherCache = null
-ipcMain.handle('weather', async (_, city) => {
+handle('weather', async (_, city) => {
   city = String(city || '').trim()
   try {
     const saved = weatherCache || (() => { try { return JSON.parse(fs.readFileSync(WEATHER_PATH, 'utf8')) } catch { return {} } })()
@@ -618,13 +680,13 @@ ipcMain.handle('weather', async (_, city) => {
   }
 })
 // Lo que le escribes a DJ Nat (y lo que te contesta), para después hacer frases con tu estilo
-ipcMain.on('dj-chat-log', (_, who, text) => {
+on('dj-chat-log', (_, who, text) => {
   try {
     fs.appendFileSync(path.join(app.getPath('userData'), 'dj-chat.log'),
-      `${new Date().toLocaleString('es-MX')}\t${who}\t${String(text).replace(/\s+/g, ' ')}\n`)
+      `${new Date().toLocaleString('es-MX')}\t${String(who).slice(0, 20)}\t${String(text).replace(/\s+/g, ' ').slice(0, 2000)}\n`)
   } catch {}
 })
-ipcMain.handle('dj-say-now', async (e, text, id) => {
+handle('dj-say-now', async (e, text, id) => {
   if (!gemini.hasKey()) return { error: 'invalid-key' }   // sin voz de Gemini: el renderer usa Dalia
   try {
     return { ok: await gemini.sayNow(text, buf => { if (!e.sender.isDestroyed()) e.sender.send('dj-chunk', id, buf.toString('base64')) }, id) }
@@ -632,18 +694,18 @@ ipcMain.handle('dj-say-now', async (e, text, id) => {
     return { error: err.message, partial: !!err.partial }
   }
 })
-ipcMain.on('dj-cancel', (_, id) => gemini.cancelNow(id))
-ipcMain.handle('dj-think', wrap((system, prompt, schema, urgent) =>
+on('dj-cancel', (_, id) => gemini.cancelNow(id))
+handle('dj-think', wrap((system, prompt, schema, urgent) =>
   claude.isOn() ? claude.think(system, prompt, schema, urgent) : gemini.think(system, prompt, schema, urgent)))
 
-ipcMain.on('open-external', (_, url) => {
+on('open-external', (_, url) => {
   if (/^https:\/\//.test(url)) shell.openExternal(url)
 })
 
 // ── IPC: control de ventana ───────────────────────────────────────────────────
-ipcMain.on('win-close',    () => BrowserWindow.getFocusedWindow()?.close())
-ipcMain.on('win-minimize', () => BrowserWindow.getFocusedWindow()?.minimize())
-ipcMain.on('win-maximize', () => {
+on('win-close',    () => BrowserWindow.getFocusedWindow()?.close())
+on('win-minimize', () => BrowserWindow.getFocusedWindow()?.minimize())
+on('win-maximize', () => {
   const w = BrowserWindow.getFocusedWindow()
   w?.isMaximized() ? w.unmaximize() : w?.maximize()
 })

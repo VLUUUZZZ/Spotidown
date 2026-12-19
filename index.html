@@ -2,6 +2,9 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8"/>
+  <!-- Qué puede cargar la página (escritorio; build.mjs la quita en el celular): sólo los scripts de la app, nada
+       de scripts escritos dentro de la página ni plugins; videos incrustados sólo de YouTube sin cookies -->
+  <meta http-equiv="Content-Security-Policy" data-desktop content="default-src 'self' file:; script-src 'self' file:; worker-src 'self' file: blob:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data: blob: https: spotidown:; media-src 'self' file: data: blob: https: spotidown:; connect-src 'self' file: data: blob: https: spotidown:; font-src 'self' file: data:; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'none'"/>
   <title>Spotidown</title>
   <link rel="stylesheet" href="styles.css"/>
 </head>
