@@ -40,7 +40,7 @@ export function createPoTokenWeb({ fetch, host = registerPlugin('BotGuard', { we
     if (typeof it?.[0] !== 'string') throw new Error('PO token: sin integrity token (' + r.status + ')')
     await inYouTube(`return await __bg.minter(${JSON.stringify(it[0])})`)
     const ttl = (+it[1] || 3600) * 1000
-    state = { visitorData, session: await inYouTube(`return await __bg.mint(${JSON.stringify(visitorData)})`), until: Date.now() + ttl }
+    state = { visitorData, session: await inYouTube(`return await __bg.mint(${JSON.stringify(visitorData)})`), until: Date.now() + ttl, made: Date.now() }
     log('po token', `sesión nueva en ${Date.now() - t0} ms, vale ${Math.round(ttl / 60000)} min`)
     return state
   }
@@ -50,7 +50,14 @@ export function createPoTokenWeb({ fetch, host = registerPlugin('BotGuard', { we
       if (state && Date.now() < state.until - MARGIN) return state
       return making || (making = make().finally(() => { making = null }))
     },
-    async renew() { state = null; return this.get() },
+    // Una sola sesión nueva aunque la pidan varios a la vez (la canción, la que sigue, una descarga): si se acaba de
+    // hacer una (hace menos de 20 s), sirve ésa
+    async renew() {
+      if (making) return making
+      if (state && Date.now() - state.made < 20000) return state
+      state = null
+      return this.get()
+    },
     async mint(id) { await this.get(); return inYouTube(`return await __bg.mint(${JSON.stringify(String(id))})`) },
   }
 }

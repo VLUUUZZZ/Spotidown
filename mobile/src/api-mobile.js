@@ -464,6 +464,8 @@ window.api = {
     // con el id: la app la baja completa mientras suena (NetCache.java) y un cambio de red no la para
     return { ...r, url: location.origin + '/_net_?u=' + encodeURIComponent(r.url) + '&id=' + encodeURIComponent(id) }
   },
+  // (iPhone) la dirección de la canción ya bajada completa al teléfono, o null
+  netLocal: async id => IOS ? (await Internet.local({ id }).catch(() => null))?.url || null : null,
   netCatalog: () => readJson('internet-songs.json', { version: 1, songs: {} }),
   netCatalogSave: cat => writeJson('internet-songs.json', cat),
   // Descargar: el audio a Music/Spotidown (InternetPlugin) y aquí título, artista, carátula y letra

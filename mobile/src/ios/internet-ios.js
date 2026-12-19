@@ -146,7 +146,7 @@ async function downloadNow({ id, name }) {
   }
 }
 
-// Las que estás escuchando también se bajan completas (a Caché, las últimas 6), una a la vez: el reproductor
+// Las que estás escuchando también se bajan completas (a Caché, las últimas 15), una a la vez: el reproductor
 // arranca con el enlace de YouTube y, si la sesión caduca a media canción, sigue desde este archivo. Volver a
 // oír una ya no gasta datos
 const CACHE = { directory: Directory.Cache }, cached = new Map(), caching = new Map()
@@ -167,7 +167,7 @@ function cacheSong(id, f, url) {
       await fetchAudio({ id, f, url, dir: CACHE, part })
       await Filesystem.rename({ from: part, to: cacheFile(id), directory: Directory.Cache, toDirectory: Directory.Cache })
       cached.set(id, true)
-      while (cached.size > 6) { const old = cached.keys().next().value; cached.delete(old); Filesystem.deleteFile({ path: cacheFile(old), ...CACHE }).catch(() => {}) }
+      while (cached.size > 15) { const old = cached.keys().next().value; cached.delete(old); Filesystem.deleteFile({ path: cacheFile(old), ...CACHE }).catch(() => {}) }
     } catch (e) {
       log('caché', id, e.message)
       await Filesystem.deleteFile({ path: part, ...CACHE }).catch(() => {})
@@ -176,8 +176,15 @@ function cacheSong(id, f, url) {
   caching.set(id, run)
   cacheChain = run.catch(() => {})
 }
-// Al abrir, lo de la vez pasada ya no se sabe si quedó completo: se borra
-Filesystem.rmdir({ path: 'net', ...CACHE, recursive: true }).catch(() => {})
+// Al abrir: las completas de la vez pasada siguen sirviendo (sólo toman su nombre al terminar); lo que quedó a
+// medias (.part) se borra
+Filesystem.readdir({ path: 'net', ...CACHE }).then(({ files }) => {
+  for (const f of files.sort((a, b) => (+a.mtime || 0) - (+b.mtime || 0))) {
+    const m = /^([\w-]{6,20})\.m4a$/.exec(f.name)
+    if (m) cached.set(m[1], true)
+    else Filesystem.deleteFile({ path: 'net/' + f.name, ...CACHE }).catch(() => {})
+  }
+}).catch(() => {})
 
 export const Internet = {
   search: async ({ q, pages }) => ({ items: (await music.search(q, pages)).map(asItem) }),
@@ -209,6 +216,8 @@ export const Internet = {
     dlChain = run.catch(() => {})
     return run
   },
+  // ¿Ya está completa en el teléfono? (la interfaz cambia a ella si el enlace de YouTube se atora)
+  local: async ({ id }) => ({ url: await cachedUrl(id) }),
   // Deja lista la sesión (PO token + youtubei.js) poco después de abrir la app: antes se armaba al
   // poner la primera canción y ésta tardaba más (o pasaba el límite de 12 s)
   warm: async () => { await yt().catch(e => log('warm', e.message)); return {} },

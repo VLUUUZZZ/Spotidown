@@ -182,9 +182,11 @@ async function playOnline(song, resumeAt = 0) {
 // El enlace de la siguiente (si es de internet) se pide en cuanto empieza la actual: al darle
 // "siguiente" ya está listo (antes tardaba ~2 s). YouTube lo cambia cada pocas horas: vale 1 h
 const netStreamCache = new Map()   // id → { at, p }
+// Ya bajada completa al teléfono (iPhone): de ahí, sin internet (window: así las pruebas la pueden cambiar)
+function netLocalFor(id) { return api.netLocal ? api.netLocal(id).catch(() => null) : Promise.resolve(null) }
 function netStreamFor(song, fresh = false) {
   const c = netStreamCache.get(song.id)
-  if (!fresh && c && Date.now() - c.at < 3600000) return c.p
+  if (!fresh && c && Date.now() - c.at < 3600000) return netLocalFor(song.id).then(url => url ? { url } : c.p)
   const p = api.netStream(song.id)
   netStreamCache.set(song.id, { at: Date.now(), p })
   p.catch(() => netStreamCache.delete(song.id))
@@ -294,7 +296,10 @@ function netFailed(song, err) {
   if (Date.now() - netRetry.since < NET_RETRY_MS) {
     if (netRetry.timer) return   // ya hay un reintento en camino (la falla llegó por dos lados)
     const r = netRetry
-    r.timer = setTimeout(() => { r.timer = 0; if (song === currentSong && netRetry === r) playOnline(song, audio.currentTime || r.at) }, 3000)
+    const go = () => { r.timer = 0; if (song === currentSong && netRetry === r) playOnline(song, audio.currentTime || r.at) }
+    r.timer = setTimeout(go, 3000)
+    // si ya está bajada completa en el teléfono, se cambia a ella luego luego (sin 3 s de silencio)
+    netLocalFor(song.id).then(url => { if (url && r.timer && netRetry === r) { clearTimeout(r.timer); go() } })
     $('bar-song-artist').textContent = 'Reconectando…'
     return
   }
@@ -320,6 +325,11 @@ audio.addEventListener('waiting', () => {
   if (s?.online && netCut?.path === s.path && audio.currentTime >= netCut.at - 5) { netCutSkip(s); return }   // llegó al corte
   if (s && !s.online && netSrc && audio.src === netSrc) netStall = setTimeout(() => { if (s === currentSong && !audio.paused && audio.readyState < 3) localTakesOver() }, 4000)
   if (s?.online) netStall = setTimeout(() => { if (s === currentSong && !audio.paused && audio.readyState < 3) netFailed(s) }, 12000)
+  // atorada y ya bajada en el teléfono: se sigue de ahí a los 2.5 s, sin esperar los 12
+  if (s?.online && !audio.src.startsWith(location.origin)) setTimeout(() => {
+    if (s !== currentSong || audio.paused || audio.readyState >= 3) return
+    netLocalFor(s.id).then(url => { if (url && s === currentSong && audio.readyState < 3) { clearTimeout(netStall); playOnline(s, audio.currentTime) } })
+  }, 2500)
 })
 audio.addEventListener('playing', () => clearTimeout(netStall))
 

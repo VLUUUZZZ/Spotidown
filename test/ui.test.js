@@ -422,6 +422,21 @@ test('de internet: si la pausas reconectándose no vuelve sola, y al darle play 
   } finally { await page(`window.netStreamFor = __nsf; window.__down = false; audio.pause(); return 1`) }
 })
 
+test('se atora la de internet y ya está bajada en el teléfono: sigue de ahí en el mismo segundo, sin esperar', { skip }, async () => {
+  try {
+    await page(`
+      const l = allSongs.find(s => s.title === 'Prueba Uno')
+      window.__nsf = window.netStreamFor; window.__nlf = window.netLocalFor; window.__l = l
+      window.netStreamFor = async (s, fresh) => fresh && window.__bajada ? { url: toFileUrl(l.path) } : { url: toFileUrl(l.path) + '?remota' }
+      window.netLocalFor = async () => window.__bajada ? toFileUrl(l.path) : null
+      playList([{ ...Online.toSong({ id: 'seatora0001', title: 'Se Atora', artist: 'X' }), duration: 40 }], 0, { key: 'prueba', title: 'prueba' }); return 1`)
+    await until(`return !audio.paused && audio.currentTime > 0.5`)
+    await page(`audio.currentTime = 15; window.__bajada = true; window.__t = Date.now(); netFailed(currentSong, new Error('403')); return 1`)
+    await until(`return !audio.src.includes('remota') && !audio.paused && audio.currentTime > 15`, 5000)
+    assert.ok(await page(`return Date.now() - __t`) < 2500, 'no esperó los 3 s del reintento')
+  } finally { await page(`window.netStreamFor = __nsf; window.netLocalFor = __nlf; window.__bajada = false; audio.pause(); return 1`) }
+})
+
 test('una sola canción buscada: lo que sigue se prepara mientras suena y al acabar continúa sola', { skip }, async () => {
   try {
     await page(`
