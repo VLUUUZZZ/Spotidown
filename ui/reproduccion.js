@@ -95,7 +95,10 @@ function loadAndPlay(idx) {
 
   if (audioCtx.state === 'suspended') audioCtx.resume()
   netLoad++
+  clearTimeout(netRetry?.timer)
   netRetry = null
+  netPaused = null
+  netLoading = false
   // Cambio suave: si algo suena (y no es la mezcla automática), se baja en ~0.15 s antes de
   // cortarla y la nueva entra subiendo (antes era un corte seco y la nueva arrancaba de golpe)
   if (!audio.paused && !mixAuto && !audio.ended) {
@@ -142,23 +145,39 @@ function startSong(song) {
 // horas). Si se cae la red, reintenta cada 3 s durante 30 s ("Reconectando…") y retoma donde iba; si
 // no regresa, salta a la siguiente con aviso (nunca se queda callada ni trabada)
 let netLoad = 0, netRetry = null, netStall = 0
+let netLoading = false   // pidiendo el enlace o arrancando
+let netSrc = ''        // lo que está puesto en el reproductor, si es de internet
+let netPaused = null   // { path, at }: la pausaste mientras cargaba o se reconectaba (no vuelve sola; sigue al darle play)
+function netHold() {
+  const s = currentSong
+  if (!s?.online || !(netRetry || !audio.currentSrc || !audio.getAttribute('src') || audio.error)) return
+  netPaused = { path: s.path, at: audio.currentTime || netRetry?.at || 0 }
+  clearTimeout(netRetry?.timer)
+  netRetry = null
+  netLoad++   // lo que venía en camino ya no se pone
+  netLoading = false
+  $('bar-song-artist').innerHTML = artistLinks(s.artist)
+}
 const NET_RETRY_MS = 30000   // el wifi tarda en reconectarse
 async function playOnline(song, resumeAt = 0) {
   const my = ++netLoad
+  netLoading = true
   $('bar-song-artist').textContent = netRetry ? 'Reconectando…' : 'Cargando de internet…'
   try {
     const r = await withTimeout(netStreamFor(song, !!resumeAt), 12000)   // un "conectado pero sin datos" cuenta como falla
     if (my !== netLoad || song !== currentSong) return
     audio.crossOrigin = r.url.startsWith('spotidown:') ? 'anonymous' : null   // escritorio: sin esto el motor de audio la deja muda
     audio.src = r.url
+    netSrc = audio.src
     if (resumeAt) audio.currentTime = resumeAt
     await audio.play()
     netRetry = null
     if (song === currentSong) $('bar-song-artist').innerHTML = artistLinks(song.artist)
   } catch (e) {
     if (my !== netLoad || song !== currentSong || e?.name === 'AbortError') return
+    netLoading = false
     netFailed(song, e)
-  }
+  } finally { if (my === netLoad) netLoading = false }
 }
 // El enlace de la siguiente (si es de internet) se pide en cuanto empieza la actual: al darle
 // "siguiente" ya está listo (antes tardaba ~2 s). YouTube lo cambia cada pocas horas: vale 1 h
@@ -263,6 +282,9 @@ audio.addEventListener('timeupdate', async () => {
 
 function netFailed(song, err) {
   if (song !== currentSong) return
+  // se cayó estando en pausa: se queda en pausa y al darle play se vuelve a pedir desde ahí
+  if (netPaused?.path === song.path) return
+  if (audio.paused && netSrc && audio.getAttribute('src') && !netRetry && audio.currentTime > 0) { netStreamCache.delete(song.id); netPaused = { path: song.path, at: audio.currentTime }; return }
   if (netBotBlock(err)) { netBlocked(song, err); return }
   // ya se sabe que YouTube la cortó: reintentar no sirve
   if (netCut?.path === song.path) { netCutSkip(song, netCut.reason); return }
@@ -280,12 +302,23 @@ function netFailed(song, err) {
   if (!netStreakFail(song) && !netDown()) notify('No se pudo cargar', `${song.title}: ${netErrText(err || 'sin datos')}. Sigo con la siguiente.`, 'err')
   nextAfterNetFail()   // si era la última: sigue el siguiente bloque de Nat o la radio
 }
-audio.addEventListener('error', () => { if (currentSong?.online && /^(https?|spotidown):/.test(audio.src)) netFailed(currentSong) })
+// Se terminó de descargar mientras sonaba la de internet y la conexión se cayó: sigue con el archivo
+function localTakesOver() {
+  const s = currentSong
+  if (!s || s.online || !netSrc || audio.src !== netSrc) return false
+  const at = audio.currentTime || 0
+  netSrc = ''
+  startSong(s)
+  audio.currentTime = at
+  return true
+}
+audio.addEventListener('error', () => { if (localTakesOver()) return; if (currentSong?.online && /^(https?|spotidown):/.test(audio.src)) netFailed(currentSong) })
 // Sin datos el audio se queda "esperando" sin marcar error: 12 s sin avanzar cuenta como falla
 audio.addEventListener('waiting', () => {
   clearTimeout(netStall)
   const s = currentSong
   if (s?.online && netCut?.path === s.path && audio.currentTime >= netCut.at - 5) { netCutSkip(s); return }   // llegó al corte
+  if (s && !s.online && netSrc && audio.src === netSrc) netStall = setTimeout(() => { if (s === currentSong && !audio.paused && audio.readyState < 3) localTakesOver() }, 4000)
   if (s?.online) netStall = setTimeout(() => { if (s === currentSong && !audio.paused && audio.readyState < 3) netFailed(s) }, 12000)
 })
 audio.addEventListener('playing', () => clearTimeout(netStall))
@@ -479,7 +512,15 @@ function togglePlay() {
     return
   }
   if (audioCtx.state === 'suspended') audioCtx.resume()
-  if (audio.paused) audio.play().catch(() => {})
+  const s = currentSong
+  // se quedó sin audio (falló la red o YouTube, o la pausaste cargando): se vuelve a pedir desde donde iba
+  if (s.online && (netPaused?.path === s.path || ((audio.error || !audio.getAttribute('src')) && !netRetry && !netLoading))) {
+    const at = netPaused?.path === s.path ? netPaused.at : audio.currentTime || 0
+    netPaused = null
+    playOnline(s, at)
+  }
+  else if (s.online && audio.paused && (netRetry || netLoading)) return   // ya está cargando: el toque no la cancela
+  else if (audio.paused) audio.play().catch(() => {})
   else userPause()
 }
 

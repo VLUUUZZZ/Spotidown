@@ -378,6 +378,55 @@ test('si fallan 3 canciones de internet seguidas avisa una vez y sigue con las d
   assert.equal(r.next, 'Prueba Dos', 'se salta la de internet y pone la descargada')
 })
 
+test('de internet: si la pausas reconectándose no vuelve sola, y al darle play sigue donde iba', { skip }, async () => {
+  try {
+    await page(`
+      const l = allSongs.find(s => s.title === 'Prueba Uno')
+      window.__nsf = window.netStreamFor; window.__asks = 0; window.__l = l
+      window.netStreamFor = async () => { __asks++; if (window.__down) throw new Error('sin red'); return { url: toFileUrl(l.path) } }
+      window.__w = { ...Online.toSong({ id: 'reconexion1', title: 'Se Cae', artist: 'X' }), duration: 40 }
+      playList([__w], 0, { key: 'prueba', title: 'prueba' }); return 1`)
+    await until(`return !audio.paused && audio.currentTime > 0.5`)
+    await page(`audio.currentTime = 10; return 1`)
+    await until(`return audio.currentTime > 10.2`)
+    await page(`window.__down = true; netFailed(__w, new Error('sin red')); togglePlay(); window.__n = __asks; return 1`)
+    await sleep(4000)   // el reintento era a los 3 s
+    assert.deepEqual(await page(`return [audio.paused, __asks - __n]`), [true, 0])
+    await page(`window.__down = false; togglePlay(); return 1`)
+    await until(`return !audio.paused && audio.currentTime > 10`)
+    // cargando: un toque impaciente no la cancela
+    await page(`let go; window.netStreamFor = () => new Promise(r => { go = r }); playList([{ ...__w, path: 'yt:reconexion2' }], 0, { key: 'prueba', title: 'prueba' })
+      await new Promise(r => setTimeout(r, 400)); togglePlay(); go({ url: toFileUrl(__l.path) }); return 1`)
+    await until(`return !audio.paused && audio.currentTime > 0.3`)
+    // terminó de descargarse mientras sonaba y la conexión se cae: sigue con el archivo
+    await page(`audio.currentTime = 12; currentSong = __l; filtered = [__l]; audio.dispatchEvent(new Event('error')); return 1`)
+    await until(`return !audio.paused && audio.currentTime > 12.2 && netSrc === ''`)
+  } finally { await page(`window.netStreamFor = __nsf; window.__down = false; audio.pause(); return 1`) }
+})
+
+test('repetir una de internet que dice durar de más: da vueltas sin quedarse callada', { skip }, async () => {
+  try {
+    await page(`const l = allSongs.find(s => s.title === 'Prueba Uno'); window.__rep = repeatMode
+      playList([l], 0, SONGS_CTX); await new Promise(r => setTimeout(r, 600))
+      repeatMode = 2; window.__loops = 0; let last = 0
+      window.__lt = setInterval(() => { if (audio.currentTime < last) __loops++; last = audio.currentTime }, 50)
+      currentSong = { ...l, online: true, duration: 1 }; return 1`)
+    await until(`return __loops >= 3 && !audio.paused`, 15000)
+  } finally { await page(`clearInterval(__lt); repeatMode = __rep; audio.pause(); return 1`) }
+})
+
+test('si el almacenamiento se llena, los me gusta sí se guardan', { skip }, async () => {
+  const r = await page(`
+    let big = 'x'.repeat(1 << 20)
+    localStorage.setItem('music-snap', big)
+    for (let i = 0; big.length; i++) { try { localStorage.setItem('lleno' + i, big) } catch { big = big.slice(0, big.length >> 1) } }
+    save('pruebaLleno', 'y'.repeat(5000))
+    const ok = load('pruebaLleno', '').length
+    for (const k of Object.keys(localStorage)) if (/^lleno|pruebaLleno/.test(k)) localStorage.removeItem(k)
+    return ok`)
+  assert.equal(r, 5000)
+})
+
 test('paneles, menú y ajustes abren sin errores', { skip }, async () => {
   await page(`
     setRight('queue'); setRight('dj')

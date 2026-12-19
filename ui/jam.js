@@ -17,7 +17,7 @@ function jamSend(msg) {
 }
 const jamSongOf = s => s && { key: songKey(s), id: s.online ? s.id : undefined, title: s.title, artist: s.artist || '', cover: /^https?:/.test(s.cover || '') ? s.cover : '' }
 
-// ── Anfitrión: avisa qué suena (al cambiar algo, y cada 15 s por si alguien acaba de entrar) ──
+// ── Anfitrión: avisa qué suena (al cambiar algo, y cada 2 min por si se perdió un aviso; al que entra se le avisa luego luego) ──
 function jamState() {
   if (jam.role !== 'host' || !currentSong) return
   clearTimeout(jam.sendTimer)
@@ -29,24 +29,28 @@ function jamState() {
 for (const ev of ['playing', 'pause', 'seeked']) audio.addEventListener(ev, () => { if (jam.role === 'host') jamState() })
 
 // ── Invitado: pone lo mismo y se empareja en el tiempo ──
+let jamRun = 0
 async function jamApply(m) {
   const want = m.song
   if (!want) return
+  const my = ++jamRun   // si llega otro aviso mientras carga ésta, manda el nuevo
   jam.applying = true
   try {
     if (!currentSong || songKey(currentSong) !== want.key) {
       let s = want.id ? Online.toSong({ id: want.id, title: want.title, artist: want.artist, thumb: want.cover }) : null
       s ||= findSong(want.title, want.artist)
       if (!s && api.netSearch) s = (await withTimeout(api.netSearch(`${want.artist} ${want.title}`.trim()), 8000).catch(() => []))[0]
+      if (my !== jamRun || jam.role !== 'guest') return
       if (!s) { notify(`No encontré "${want.title}" para seguir la sesión`); return }
       playList([s], 0, JAM_CTX)
       await new Promise(r => { audio.addEventListener('playing', r, { once: true }); setTimeout(r, 12000) })
+      if (my !== jamRun || jam.role !== 'guest') return
     }
     const target = m.pos + (m.playing ? (Date.now() - m.at) / 1000 : 0)
     if (Math.abs((audio.currentTime || 0) - target) > 2.5 && target < (getDur() || 1e9)) audio.currentTime = target
     if (m.playing && audio.paused) audio.play().catch(() => {})
     if (!m.playing && !audio.paused) audio.pause()
-  } finally { jam.applying = false }
+  } finally { if (my === jamRun) jam.applying = false }
 }
 
 function jamOnMessage(raw) {
@@ -76,7 +80,8 @@ function startJam() {
   leaveJam(true)
   jam.role = 'host'; jam.code = newJamCode(); jam.guests.clear()
   jamListen(false)
-  jam.beat = setInterval(jamState, 15000)
+  // (ntfy.sh gratis tiene un tope de mensajes al día: cada 15 s y sin nadie adentro se acababa en una hora)
+  jam.beat = setInterval(() => { if (jam.guests.size && !audio.paused) jamState() }, 120000)
   jamState(); renderJam()
 }
 function joinJam(code) {

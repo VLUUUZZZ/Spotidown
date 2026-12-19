@@ -184,10 +184,10 @@ audio.addEventListener('loadedmetadata', () => {
   $('t-tot').textContent = fmtTime(getDur())
 })
 function songEnded() {
-  if (sleepTimer?.endOfSong) { sleepTimer = null; return }   // apagado automático
+  if (sleepTimer?.endOfSong) { sleepTimer = null; audio.pause(); return }   // apagado automático
   if (mixer.busy) return   // la mezcla ya está pasando a la siguiente
   if (repeatMode !== 2) nextSong()
-  else { audio.currentTime = 0; audio.play().catch(() => {}) }
+  else { fakeEnd = null; audio.currentTime = 0; audio.play().catch(() => {}) }
 }
 audio.addEventListener('ended', () => { if (!fakeEnd) songEnded() })
 // De internet con duración de más (ver getDur): al llegar a la real cuenta como terminada, en vez de

@@ -67,8 +67,10 @@ async function scanLibraryNow() {
     setStatus(`Leyendo metadatos… ${i}/${uncached.length}`)
     await Promise.all(
       uncached.slice(i, i + BATCH).map(async ({ path: p, mtime }) => {
-        const meta = await api.readMeta(p)
+        // una canción dañada (o que no contesta) se queda con el nombre de su archivo; antes detenía la lectura de todas
+        const meta = await withTimeout(api.readMeta(p), 20000).catch(e => { console.error('no se pudo leer', p, e); return null })
         const song = songByPath.get(p)
+        if (!meta) return
         if (!song) return
         const found = song.lyrics   // la que ya se encontró en lrclib no se pisa con la vacía del archivo
         Object.assign(song, meta, { mtime, metaLoaded: true })

@@ -129,7 +129,7 @@ let mixAuto = false               // la mezcla misma está pasando a la siguient
 let mixPlan = null, mixPlanFor = ''
 const nextByMix = () => { mixAuto = true; try { nextSong() } finally { mixAuto = false } }
 // Pausa del usuario (botón, notificación, audífonos): se suelta la mezcla y se pausa
-function userPause() { mixer.cancel(); audio.pause() }
+function userPause() { mixer.cancel(); netHold(); audio.pause() }
 // "Siguiente" del usuario: cambio rápido y suave de ~1 s si hay siguiente en la lista
 function userNext() {
   noteSkip()

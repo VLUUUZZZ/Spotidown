@@ -41,7 +41,13 @@ function load(key, def) {
   try { const v = localStorage.getItem('sd.' + key); return v == null ? def : JSON.parse(v) } catch { return def }
 }
 function save(key, val) {
-  try { localStorage.setItem('sd.' + key, JSON.stringify(val)) } catch {}
+  const text = JSON.stringify(val)
+  try { localStorage.setItem('sd.' + key, text) } catch {
+    // Se llenó el espacio: se sueltan las copias que se vuelven a hacer solas, para que lo tuyo (me gusta,
+    // historial) sí se guarde
+    for (const k of ['music-snap', 'cover-log', 'dj-voice-log', 'dj-ask-log']) localStorage.removeItem(k)
+    try { localStorage.setItem('sd.' + key, text) } catch (e) { console.error('no se pudo guardar', key, e) }
+  }
 }
 
 // ── State ─────────────────────────────────────────────────────────────────────

@@ -234,7 +234,7 @@ async function songPcm(song) {
   return pcm
 }
 // Las que Whisper escuchó y no tenían voz (instrumentales): no se vuelven a intentar
-const lyrGenNone = new Set(JSON.parse(localStorage.getItem('sd.lyrGenNone') || '[]'))
+const lyrGenNone = new Set(load('lyrGenNone', []))
 // Sin letra en ningún lado: se genera sola mientras suena (una a la vez; si ya hay otra en camino, esta
 // se genera la próxima vez que suene)
 // Arranca hasta que llevas 20 s oyéndola: si sólo vas pasando canciones, Whisper no se prende

@@ -193,6 +193,8 @@ async function netDownload(song, { quiet = false } = {}) {
     listens = out.listens; saveListens()
     playLog = out.playLog; save('playLog', playLog)
     if (plays[song.path]) { plays[path] = plays[song.path]; delete plays[song.path]; save('plays', plays) }   // veces escuchada
+    recentPaths = [...new Set(recentPaths.map(p => (p === song.path ? path : p)))]; save('recents', recentPaths)
+    if (netSeen[song.path]) { delete netSeen[song.path]; save('netSeen', netSeen) }
     filtered = filtered.map(s => (s === song ? local : s))
     if (currentSong === song) { currentSong = local; updateNowPlaying(local) }   // sigue sonando el mismo audio
     netForget(song)
