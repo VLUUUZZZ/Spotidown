@@ -1,9 +1,10 @@
-// window.api del celular: lo mismo que en escritorio hacen preload.js + main.js, pero con lo que
-// da Android (Capacitor). La interfaz (renderer.js) es la misma; sólo cambia esta capa.
+// window.api del celular (Android y iPhone): lo mismo que en escritorio hacen preload.js + main.js, con
+// lo que da cada sistema (Capacitor). La interfaz (ui/) es la misma; sólo cambia esta capa.
 //
-// Fase 1: música del celular, carátulas y letras, caché, reproducción con pantalla apagada y
-// controles en la notificación. Lo demás (Last.fm, DJ Nat, clima, Canvas) responde como "sin
-// configurar" hasta portarlo, así la app funciona completa sin esas partes.
+// Ya está todo lo de escritorio: tu música, carátulas y letras, música de internet y descargas, Last.fm
+// (o MusicBrainz e iTunes sin key), DJ Nat con Gemini (lastfm-web.js, gemini-web.js), clima, Canvas
+// (youtube-web.js) y Whisper. Sólo en la compu: Claude como cerebro de Nat, la voz Dalia y analizar el
+// audio de canciones nuevas (los teléfonos usan lo que ya analizó la compu: build.mjs lo mete en la app).
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core'
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem'
 import { MediaSession } from '@jofr/capacitor-media-session'
@@ -284,7 +285,6 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') for (const cb of listeners.library) cb()
 })
 
-const notYet = () => Promise.resolve({ error: 'Todavía no está en la versión de celular' })
 // Como en main.js: los errores viajan como { error } para que el renderer decida el respaldo
 const wrap = fn => (...a) => Promise.resolve().then(() => fn(...a)).then(v => ({ ok: v }), e => ({ error: e.message }))
 
@@ -602,6 +602,6 @@ window.api = {
     } catch { return null }   // sin internet
   },
 
-  // Fase 3: Canvas
+  // Canvas (video de fondo)
   ytVideos: (artist, title, live) => ytVideos(artist, title, live),
 }
