@@ -180,5 +180,6 @@ function netErrText(e) {
   if (/cambió de tamaño/.test(m)) return 'El audio cambió a media descarga'
   if (/tardó|timeout|aborted/i.test(m)) return 'Tardó demasiado en contestar'
   if (/fetch failed|network|sin datos|ENOTFOUND|ECONN/i.test(m)) return 'Sin conexión a internet'
-  return 'Algo falló con YouTube'
+  if (/no apareció en tu música|no se supo dónde quedó/.test(m)) return 'Se bajó, pero la app no encontró el archivo'
+  return m ? 'Falló: ' + m.slice(0, 120) : 'Algo falló con YouTube'   // el error tal cual, para saber qué pasó
 }

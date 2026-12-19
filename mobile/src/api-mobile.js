@@ -358,7 +358,10 @@ window.api = {
     const withNet = async c => {
       // las descargadas de internet siempre con su título y artista guardados (no el nombre del archivo)
       const m = await netMetaLoad()
-      for (const [p, d] of Object.entries(m)) if (c.songs?.[p]) Object.assign(c.songs[p], { title: d.title || c.songs[p].title, artist: d.artist || c.songs[p].artist })
+      for (const [p, d] of Object.entries(m)) {
+        const s = c.songs?.[p] || c.songs?.[p.replace('file:///var/', 'file:///private/var/')]
+        if (s) Object.assign(s, { title: d.title || s.title, artist: d.artist || s.artist })
+      }
       return c
     }
     if (fastCache) { fastCache = false; checkLater(); return withNet(structuredClone(snap)) }
@@ -395,7 +398,9 @@ window.api = {
     const m = await Music.readMeta({ path })
     if (m.cover && !m.cover.startsWith('data:')) m.cover = window.api.fileUrl(m.cover)
     // Descargada de internet: título, artista, carátula y letra guardados al bajarla
-    const d = (await netMetaLoad())[path]
+    // (en el iPhone las bajadas antes quedaron anotadas con /var en lugar de /private/var)
+    const metas = await netMetaLoad()
+    const d = metas[path] || metas[path.replace('file:///private/var/', 'file:///var/')]
     if (d) {
       Object.assign(m, { title: d.title || m.title, artist: d.artist || m.artist, album: d.album || m.album })
       if (!m.cover && d.cover) m.cover = d.cover

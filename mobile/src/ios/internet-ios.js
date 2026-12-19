@@ -59,6 +59,16 @@ const listeners = { downloadProgress: [] }
 const CHUNK = 2 * 1024 * 1024
 const safeName = n => String(n).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 150) || 'canción'
 
+// La dirección del archivo tal como la da la lista de la carpeta (así lo conoce la biblioteca). getUri da
+// file:///var/… y la lista file:///private/var/… (y los acentos pueden venir escritos de otra forma): con la
+// de getUri la app no encontraba la canción recién bajada y decía que falló, aunque ya estaba ahí
+async function listedUri(path) {
+  const i = path.lastIndexOf('/'), name = path.slice(i + 1).normalize('NFC')
+  const { files } = await Filesystem.readdir({ path: path.slice(0, i), directory: Directory.Documents })
+  const f = files.find(x => x.name.normalize('NFC') === name)
+  return f ? f.uri : (await Filesystem.getUri({ path, directory: Directory.Documents })).uri
+}
+
 export const Internet = {
   search: async ({ q, pages }) => ({ items: (await music.search(q, pages)).map(asItem) }),
   albums: async ({ q }) => ({ items: await music.albums(q) }),
@@ -79,8 +89,8 @@ export const Internet = {
     try {
       while (!total || done < total) {
         const r = await capFetch(url, { headers: { range: `bytes=${done}-${done + CHUNK - 1}` }, binary: true })
-        if (r.status === 403 && renewed < 2) { renewed++; await tokens.renew(); tube = null; ({ url } = await audioFor(id)); continue }
-        if (r.status !== 206 && r.status !== 200) throw new Error('YouTube contestó ' + r.status)
+        if (r.status === 403 && renewed < 2) { renewed++; goodClient = null; await tokens.renew(); tube = null; ({ url } = await audioFor(id)); continue }
+        if (r.status !== 206 && r.status !== 200) throw new Error('http ' + r.status)
         const bytes = new Uint8Array(await r.arrayBuffer())
         if (!bytes.length) throw new Error('respuesta vacía')
         total = total || +(r.headers.get('content-range') || '').split('/')[1] || (r.status === 200 ? bytes.length : 0)
@@ -93,7 +103,7 @@ export const Internet = {
       await Filesystem.deleteFile({ path, directory: Directory.Documents }).catch(() => {})
       throw e
     }
-    return { path: (await Filesystem.getUri({ path, directory: Directory.Documents })).uri }
+    return { path: await listedUri(path) }
   },
   // Deja lista la sesión (PO token + youtubei.js) poco después de abrir la app: antes se armaba al
   // poner la primera canción y ésta tardaba más (o pasaba el límite de 12 s)
