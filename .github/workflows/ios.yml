@@ -2,9 +2,13 @@
 # descargar en la pestaña Actions. Se firma e instala en el iPhone con Impactor (o iloader) y tu Apple ID.
 name: iPhone
 
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   workflow_dispatch:
 
 jobs:

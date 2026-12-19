@@ -1,0 +1,1 @@
+package org.schabi.newpipe.extractor.stream; public class AudioStream { public static String url; public int getItag() { return 140; } public boolean isUrl() { return true; } public String getContent() { return url; } }

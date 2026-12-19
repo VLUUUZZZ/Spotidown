@@ -1,0 +1,1 @@
+package org.schabi.newpipe.extractor.stream; public class StreamInfo { public static StreamInfo getInfo(Object o, String u) { return new StreamInfo(); } public java.util.List<AudioStream> getAudioStreams() { return java.util.Arrays.asList(new AudioStream()); } }
