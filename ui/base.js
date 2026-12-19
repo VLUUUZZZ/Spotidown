@@ -218,8 +218,39 @@ function keepSame(el, sig) {
   el._sig = sig
   return false
 }
-const songsSig = songs => songs.map(s => s.path + '@' + (s.mtime || 0)).join('\n')
+const songsSig = songs => songs.map(s => s.path + '@' + (s.mtime || 0) + '@' + (s.cover || '')).join('\n')
 const groupSig = g => [g.key, g.name, g.artist, g.sub, songsSig(g.songs)].join('|')
+
+// Una carátula que no carga. En el iPhone las de tus canciones viven en la carpeta Caché, que iOS borra cuando le
+// falta espacio: se vuelve a sacar del archivo de la canción (antes se quedaba el hueco para siempre). Las de
+// internet que fallan: la portada del disco de Deezer o iTunes (nunca la miniatura del video: son cuadros del video)
+let coverFixTimer = 0
+document.addEventListener('error', e => {
+  const img = e.target
+  if (img?.tagName !== 'IMG') return
+  const src = img.getAttribute('src') || ''
+  let n = 0
+  for (const s of songByPath.values()) {
+    if (s.cover !== src) continue
+    if (s.online) {
+      if (s.coverFallback) continue
+      s.coverFallback = true
+      s.cover = null
+      if (api.hdCover) api.hdCover(s).then(r => {
+        if (!r) return
+        s.cover = /^(https?|capacitor|file|data):/.test(r) ? r : toFileUrl(r)
+        if (s === currentSong) { setCover(s.cover); updateMediaSession() }
+        clearTimeout(coverFixTimer); coverFixTimer = setTimeout(() => { groupsCache = null; refreshLibraryViews() }, 600)
+      }).catch(() => {})
+    } else if (/^(file:|capacitor:|https?:\/\/localhost)|_capacitor_file_/.test(src)) {
+      s.cover = null; s.metaLoaded = false
+    } else continue
+    n++
+  }
+  if (!n) return
+  clearTimeout(coverFixTimer)
+  coverFixTimer = setTimeout(() => { groupsCache = null; mosaicCache.clear(); refreshLibraryViews(); if (currentSong && !currentSong.cover) ensureMeta(currentSong).then(() => setCover(currentSong?.cover)) }, 600)
+}, true)
 
 function putImg(el, src) {
   el.classList.remove('ph')

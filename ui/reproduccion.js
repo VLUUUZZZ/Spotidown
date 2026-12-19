@@ -402,6 +402,15 @@ let canvasGiveUp = 0
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && canvasState.pendingTry) { canvasState.pendingTry = false; canvasTry(); return }
   if (!canvasState.frame) return
+  // Teléfono: al bloquearlo o salir de la app el video se quita del todo (y vuelve al regresar). El reproductor de
+  // YouTube también le dice al teléfono "esto suena", con su miniatura y cuadros del video: la pantalla de
+  // bloqueo a veces le hacía caso a él y salían pedazos del video en vez de la carátula de tu canción
+  if (document.hidden && MOBILE_UI) {
+    canvasClear()
+    canvasState.pendingTry = true
+    updateMediaSession()   // y la pantalla de bloqueo vuelve a tener la de la app
+    return
+  }
   canvasState.tick = Date.now()
   canvasCmd(document.hidden ? 'pauseVideo' : 'playVideo')
 })

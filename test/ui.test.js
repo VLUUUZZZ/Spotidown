@@ -510,6 +510,17 @@ test('si el almacenamiento se llena, los me gusta sí se guardan', { skip }, asy
   assert.equal(r, 5000)
 })
 
+test('carátula que ya no existe (iOS borró la caché): se vuelve a sacar de la canción', { skip }, async () => {
+  const r = await page(`
+    const s = allSongs.find(x => x.title === 'Prueba Dos'), good = s.cover
+    await ensureMeta(s)
+    s.cover = 'file:///no/existe/caratula.jpg'
+    navigate({ name: 'album', key: albumKey(s) }); refreshLibraryViews()
+    for (let i = 0; i < 40 && !(s.cover && s.cover.startsWith('data:')); i++) await new Promise(r => setTimeout(r, 150))
+    return { volvio: !!s.cover && s.cover.startsWith('data:'), rotaEnPantalla: [...document.querySelectorAll('img')].some(i => i.getAttribute('src') === 'file:///no/existe/caratula.jpg' && i.isConnected) }`)
+  assert.deepEqual(r, { volvio: true, rotaEnPantalla: false })
+})
+
 test('seguridad: sólo se leen canciones de tu carpeta, la ventana no se va a otra página ni abre ventanas', { skip }, async () => {
   const r = await page(`
     const tryIt = p => p.then(() => 'leyó', e => String(e.message).includes('no permitido') ? 'rechazado' : 'otro: ' + e.message)
