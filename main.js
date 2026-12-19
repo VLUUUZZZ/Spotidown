@@ -9,6 +9,7 @@ const createMusicInfo = require('./musicinfo')
 const createInternet = require('./internet')
 const createArtistInfo = require('./artist-info')
 const createCoversHd = require('./covers-hd')
+const saveJson = require('./save-json')
 const { fork } = require('child_process')
 const { buildLrc } = require('./lyrics-gen')
 
@@ -72,6 +73,15 @@ function createWindow() {
     }
   })
   win.loadFile('index.html')
+  // Si la ventana truena (memoria, video) se vuelve a abrir sola; máximo 3 veces en 5 min
+  let crashes = []
+  win.webContents.on('render-process-gone', (_, d) => {
+    console.error('la ventana se cerró:', d.reason)
+    crashes = crashes.filter(t => Date.now() - t < 5 * 60000)
+    if (d.reason === 'clean-exit' || d.reason === 'killed' || crashes.length >= 3) return
+    crashes.push(Date.now())
+    win.webContents.reload()
+  })
   // Canvas: dentro del reproductor de YouTube se esconde todo lo suyo (ícono de pausa al
   // brincar, títulos, logos, subtítulos, sugerencias, círculo de carga) y el pedazo se repite
   // directo en el <video> (sin comandos, que hacen aparecer los íconos)
@@ -170,7 +180,7 @@ ipcMain.handle('load-cache', async () => {
 
 ipcMain.handle('save-cache', async (_, cache) => {
   try {
-    await fs.promises.writeFile(CACHE_PATH, JSON.stringify(cache), 'utf8')
+    saveJson(CACHE_PATH, cache)
   } catch (e) {
     console.error('save-cache error:', e.message)
   }
@@ -317,7 +327,7 @@ function saveAudio() {
   clearTimeout(audioSaveTimer)
   audioSaveTimer = null
   if (!audioStore) return
-  try { fs.writeFileSync(AUDIO_PATH, JSON.stringify(audioStore)) }
+  try { saveJson(AUDIO_PATH, audioStore) }
   catch (e) { console.error('audio save error:', e.message) }
 }
 const toRenderer = (ch, data) => BrowserWindow.getAllWindows()[0]?.webContents.send(ch, data)
@@ -358,7 +368,7 @@ function saveMix() {
   clearTimeout(mixTimer)
   mixTimer = null
   if (!mixStore) return
-  try { fs.writeFileSync(MIX_PATH, JSON.stringify(mixStore)) } catch (e) { console.error('mix save error:', e.message) }
+  try { saveJson(MIX_PATH, mixStore) } catch (e) { console.error('mix save error:', e.message) }
 }
 ipcMain.handle('file-bytes', async (_, p) => { const b = await fs.promises.readFile(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) })
 ipcMain.handle('mix-cached', () => loadMix().songs)

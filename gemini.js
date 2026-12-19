@@ -1,5 +1,6 @@
 const fs        = require('fs')
 const path      = require('path')
+const saveJson = require('./save-json')
 const crypto    = require('crypto')
 const WebSocket = require('ws')
 
@@ -433,7 +434,7 @@ module.exports = function createGemini(dir) {
       } else {
         delete settings.key
       }
-      try { fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings)) } catch {}
+      try { saveJson(SETTINGS_PATH, settings) } catch {}
       return { ok: true }
     },
 

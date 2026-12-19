@@ -162,6 +162,11 @@ if (api.onNetProgress) api.onNetProgress(({ id, pct }) => {
   const p = Online.PREFIX + id
   if (!netDownloading.has(p)) return
   netDownloading.set(p, pct)
+  for (const row of document.querySelectorAll(`.m-sr[data-path="${CSS.escape(p)}"]`)) {   // celular: el anillo avanza en su fila
+    row._html = null
+    row.querySelector('.m-sr-dl')?.replaceWith(Object.assign(document.createElement('span'), { className: 'dl-badge prog' }))
+    row.querySelector('.dl-badge.prog')?.style.setProperty('--p', pct)
+  }
   const li = document.querySelector(`#search-net li[data-path="${CSS.escape(p)}"]`)
   if (!li) return
   let ring = li.querySelector('.dl-badge')
@@ -173,8 +178,10 @@ async function netDownload(song, { quiet = false } = {}) {
   if (!song?.online || netDownloading.has(song.path)) return
   netDownloading.set(song.path, 0)
   if (!quiet) notify('Descargando…', song.title)
+  let held = false
   try {
     const { path } = await api.netDownload(song)
+    holdRefresh(); held = true
     for (let i = 0; i < 10 && !songByPath.has(path); i++) { await scanLibrary(); if (!songByPath.has(path)) await new Promise(r => setTimeout(r, 1000)) }
     const local = songByPath.get(path)
     if (!local) throw new Error('no apareció en tu música')
@@ -196,13 +203,14 @@ async function netDownload(song, { quiet = false } = {}) {
     if (netBotBlock(e)) throw e   // la descarga automática se detiene
   } finally {
     netDownloading.delete(song.path)
-    if (view.name === 'search') searchNet(view.q)
+    if (held) releaseRefresh()
+    if (viewKind(view) === 'search') refreshSearch()
   }
 }
 
 // Las de internet con like se descargan solas (con wifi, una a la vez, sin avisos): así suenan aunque
 // después no haya internet o la red las bloquee. Se apaga en Ajustes
-let netAutoOn = load('netAutoDl', true), netAutoRunning = false, netAutoRetry = 0
+let netAutoOn = load('netAutoDl', true), netAutoRunning = false, netAutoRetry = 0, netAutoFails = 0
 async function netAutoDownload() {
   if (!netAutoOn || netAutoRunning || !api.netDownload) return
   if (navigator.connection?.type === 'cellular') return   // con datos no: gasta tu plan
@@ -219,7 +227,9 @@ async function netAutoDownload() {
   finally {
     netAutoRunning = false
     // otra vez en 2 min; si YouTube pidió verificar, hasta que pase la pausa (30 min): insistir lo alarga
-    if (failed) { clearTimeout(netAutoRetry); netAutoRetry = setTimeout(netAutoDownload, blocked ? 31 * 60000 : 120000) }
+    // y si sigue fallando, cada vez más espaciado (2, 4, 8… hasta 60 min): cada 2 min gastaba pila y datos
+    netAutoFails = failed && !done ? netAutoFails + 1 : 0
+    if (failed) { clearTimeout(netAutoRetry); netAutoRetry = setTimeout(netAutoDownload, blocked ? 31 * 60000 : Math.min(60, 2 ** Math.max(1, netAutoFails)) * 60000) }
     if (done) notify(done === 1 ? 'Se descargó 1 canción que te gusta' : `Se descargaron ${done} canciones que te gustan`, '', 'ok')
   }
 }

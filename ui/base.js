@@ -203,11 +203,23 @@ const lazyObs = new IntersectionObserver(entries => {
   }
 }, { rootMargin: '300px' })
 
+// Volver a pintar lo mismo hacía parpadear la app (sobre todo el iPhone): keepSame dice si lo que ya está
+// en "el" es justo lo que se iba a pintar (sig), para dejarlo quieto
+function keepSame(el, sig) {
+  if (el._sig === sig && el.childElementCount && !el.querySelector('.ph')) return true
+  el._sig = sig
+  return false
+}
+const songsSig = songs => songs.map(s => s.path + '@' + (s.mtime || 0)).join('\n')
+const groupSig = g => [g.key, g.name, g.artist, g.sub, songsSig(g.songs)].join('|')
+
 function putImg(el, src) {
   el.classList.remove('ph')
+  el._covers = null
+  if (el.querySelector('img')?._for === src) return   // ya es ésa
   el.innerHTML = ''
   const img = new Image()
-  img.alt = ''; img.draggable = false; img.src = src
+  img.alt = ''; img.draggable = false; img.src = src; img._for = src
   el.appendChild(img)
 }
 
@@ -258,14 +270,18 @@ function mosaicCandidates(songs) {
 function fillMosaic(el, key, songs, color) {
   lazyObs.unobserve(el)
   el._lazy = null
+  const same = el._mkey === key && el._covers && el.querySelector('img')   // se queda el que ya se ve
   el._mkey = key
   el.classList.add('mosaic')
   el.classList.remove('m4', 'ph')
   el.style.background = rgb(color)
   const draw = covers => {
     if (el._mkey !== key) return
-    el.innerHTML = ''
     el.classList.toggle('m4', covers.length >= 4)
+    const sig = covers.slice(0, 4).join('\n')
+    if (sig && el._covers === sig && el.querySelector('img')) return
+    el._covers = sig
+    el.innerHTML = ''
     if (!covers.length) { el.innerHTML = svg(I.tag); return }
     for (const c of covers.slice(0, covers.length >= 4 ? 4 : 1)) {
       const img = new Image()
@@ -275,7 +291,8 @@ function fillMosaic(el, key, songs, color) {
   }
   const cached = mosaicCache.get(key)
   if (cached) { draw(cached); return }
-  el.innerHTML = svg(I.tag)
+  if (same) el.classList.toggle('m4', el.querySelectorAll('img').length >= 4)
+  else el.innerHTML = svg(I.tag)
   el._lazy = async () => {
     const covers = []
     for (const s of mosaicCandidates(songs)) {

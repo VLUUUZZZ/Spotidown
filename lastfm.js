@@ -1,5 +1,6 @@
 const fs   = require('fs')
 const path = require('path')
+const saveJson = require('./save-json')
 
 const API       = 'https://ws.audioscrobbler.com/2.0/'
 const GAP_MS    = 250          // Last.fm permite ~5 peticiones por segundo
@@ -39,7 +40,7 @@ module.exports = function createLastfm(dir) {
   function flush() {
     clearTimeout(saveTimer)
     saveTimer = null
-    try { fs.writeFileSync(CACHE_PATH, JSON.stringify(cache)) }
+    try { saveJson(CACHE_PATH, cache) }
     catch (e) { console.error('lastfm cache save error:', e.message) }
   }
 
@@ -85,7 +86,7 @@ module.exports = function createLastfm(dir) {
       } else {
         delete settings.lastfmKey
       }
-      try { fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings)) } catch {}
+      try { saveJson(SETTINGS_PATH, settings) } catch {}
       return { ok: true }
     },
 

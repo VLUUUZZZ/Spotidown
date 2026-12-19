@@ -235,7 +235,7 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, p
     const part = path.join(folder, `.${id}.part`)   // a medias no lo ve el escaneo
     try {
       // Si YouTube rechaza el token a medias (403 con la dirección vigente), con una sesión nueva se
-      // vuelve a empezar (hasta 2 veces); otros errores no se arreglan así
+      // vuelve a empezar (hasta 4 veces: a veces rechaza dos o tres sesiones seguidas); otros errores no se arreglan así
       let ext = null
       for (let attempt = 0; !ext; attempt++) {
         try {
@@ -246,7 +246,7 @@ module.exports = function createInternet({ dir, musicDir, connect = connectYt, p
             return isM4a(f) ? 'm4a' : 'webm'
           })
         } catch (e) {
-          if (!(e.reason === 'rechazo' && attempt < 2 && await renewSession('rechazo al descargar ' + id))) throw e
+          if (!(e.reason === 'rechazo' && attempt < 4 && await renewSession('rechazo al descargar ' + id))) throw e
         }
       }
       let file = path.join(folder, `${base}.${ext}`)

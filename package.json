@@ -69,7 +69,8 @@
           "Name": "Spotidown",
           "Comment": "Mi música con DJ",
           "Categories": "AudioVideo;Audio;Player;",
-          "MimeType": "x-scheme-handler/spotidownapp;"
+          "MimeType": "x-scheme-handler/spotidownapp;",
+          "Actions": "dj;voz;paso;amigos;"
         },
         "desktopActions": {
           "dj": { "Name": "Iniciar DJ Nat", "Exec": "/opt/Spotidown/spotidown spotidownapp://dj" },

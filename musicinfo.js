@@ -1,5 +1,6 @@
 const fs   = require('fs')
 const path = require('path')
+const saveJson = require('./save-json')
 
 // Reemplazo gratis de Last.fm (que desde el 1 de diciembre de 2026 pide Pro para esto):
 // - Similares: Deezer (sin key). Radio del artista = canciones que la gente escucha junto con él,
@@ -68,7 +69,7 @@ module.exports = function createMusicInfo(dir, claude) {
   function flush() {
     clearTimeout(saveTimer)
     saveTimer = null
-    try { fs.writeFileSync(CACHE_PATH, JSON.stringify(cache)) } catch (e) { console.error('musicinfo cache save error:', e.message) }
+    try { saveJson(CACHE_PATH, cache) } catch (e) { console.error('musicinfo cache save error:', e.message) }
   }
   const fresh = (entry, ttl) => entry && Date.now() - entry.at < ttl
 

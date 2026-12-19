@@ -43,8 +43,9 @@ function makeNetAlbumCard(a) {
 
 function fillShelf(id, groups) {
   const row = $(id)
-  row.innerHTML = ''
   row.closest('.shelf').hidden = !groups.length
+  if (keepSame(row, groups.map(groupSig).join('\n\n'))) return
+  row.innerHTML = ''
   const frag = document.createDocumentFragment()
   groups.forEach(g => frag.appendChild(makeCard(g)))
   row.appendChild(frag)
@@ -127,7 +128,8 @@ function buildHome() {
   ]
 
   const grid = $('home-tiles')
-  grid.innerHTML = ''
+  if (!keepSame(grid, tiles.map(t => t.title + '|' + (t.song ? songsSig([t.song]) : '')).join('\n'))) grid.innerHTML = ''
+  else tiles.length = 0   // son los mismos: se quedan como están
   for (const t of tiles) {
     const el = document.createElement('div')
     el.className = 'tile'
@@ -178,14 +180,15 @@ function fillGenreShelves() {
   const gg = getGenreGroups()
   for (const [id, list] of [['home-genres', gg.genres], ['home-moods', gg.moods]]) {
     const row = $(id)
+    const net = !list.length && id === 'home-genres' && api.netSearch
+    row.closest('.shelf').hidden = !list.length && !net && (lfm.ready || id === 'home-moods')
+    if (keepSame(row, list.length ? list.slice(0, 16).map(groupSig).join('\n\n') : net ? 'internet' : 'nada' + lfm.ready)) continue
     row.innerHTML = ''
-    row.closest('.shelf').hidden = !list.length && (lfm.ready || id === 'home-moods')
     const frag = document.createDocumentFragment()
     list.slice(0, 16).forEach(g => frag.appendChild(makeGenreCard(g)))
     // Sin canciones tuyas con género (p. ej. en el iPhone, todo de internet): los géneros de la app,
     // que se buscan en internet al tocarlos
-    if (!list.length && id === 'home-genres' && api.netSearch) {
-      row.closest('.shelf').hidden = false
+    if (net) {
       for (const g of GENRES.filter(g => !g.mood && g.id !== 'envivo').slice(0, 16)) {
         const card = document.createElement('div')
         card.className = 'card'

@@ -8,6 +8,16 @@ import { fromBase64 } from '../store.js'
 const WEB = Capacitor.getPlatform() === 'web'
 const NO_BODY = new Set([101, 204, 205, 304])
 
+// Un pedazo de canción tal como llega (base64), listo para pegarse al archivo: sin convertirlo de ida y
+// vuelta en JavaScript, que trababa la pantalla con cada pedazo de 2 MB
+export async function capChunk(url, headers) {
+  const r = await CapacitorHttp.request({ url, method: 'GET', headers: { 'user-agent': USER_AGENT, ...headers },
+    responseType: 'arraybuffer', connectTimeout: 20000, readTimeout: 30000 })
+  const data = typeof r.data === 'string' ? r.data : ''
+  const h = new Headers(r.headers || {})
+  return { status: r.status, data, size: Math.floor(data.length * 3 / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0), range: h.get('content-range') || '' }
+}
+
 export async function capFetch(input, init = {}) {
   const req = typeof Request !== 'undefined' && input instanceof Request ? input : null
   const url = req ? req.url : String(input instanceof URL ? input.href : input)

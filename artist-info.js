@@ -1,5 +1,6 @@
 const fs   = require('fs')
 const path = require('path')
+const saveJson = require('./save-json')
 
 // Foto y fans del artista (Deezer, sin key) para "Acerca del artista" y su página. Se guarda por
 // artista: cada uno se busca una sola vez (30 días)
@@ -15,7 +16,7 @@ module.exports = function createArtistInfo(dir) {
     clearTimeout(timer)
     if (!timer) return
     timer = null
-    try { fs.writeFileSync(FILE, JSON.stringify(cache)) } catch {}
+    try { saveJson(FILE, cache) } catch {}
   }
   const pending = new Map()
 

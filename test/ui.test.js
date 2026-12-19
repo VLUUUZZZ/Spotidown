@@ -273,6 +273,28 @@ test('enlaces spotidownapp://: hacen lo mismo en las tres versiones y lo descono
   assert.deepEqual(r, { pide: 'corridos tumbados', sig: true, jam: true, paso: 3 })
 })
 
+test('volver a leer la música no repinta nada si no cambió; una canción nueva deja quieto lo demás', { skip }, async () => {
+  await page(`navigate({ name: 'home' }); await scanLibrary(); await new Promise(r => setTimeout(r, 800))
+    window.__paint = 0
+    const tile = document.querySelector('#home-tiles .tile'), row = document.querySelector('#lib-list li'), card = document.querySelector('#home-albums .card')
+    window.__keep = { tile, row, card }
+    window.__mo = new MutationObserver(ms => { for (const m of ms) __paint += m.addedNodes.length + m.removedNodes.length })
+    for (const id of ['home-tiles', 'lib-list', 'home-albums', 'home-artists', 'home-genres', 'home-mixes']) __mo.observe(document.getElementById(id), { childList: true, subtree: true })
+    return 1`)
+  assert.equal(await page(`await scanLibrary(); await scanLibrary(); await new Promise(r => setTimeout(r, 500)); return __paint`), 0)
+  const music = path.join(tmp, 'musica'), extra = path.join(music, '05 Nueva.mp3')
+  fs.copyFileSync(path.join(music, SONGS[0].file), extra)
+  try {
+    const r = await page(`await scanLibrary(); await new Promise(r => setTimeout(r, 500))
+      return { n: allSongs.filter(s => !s.online).length, row: __keep.row.isConnected }`)
+    assert.deepEqual(r, { n: SONGS.length + 1, row: true })
+  } finally {
+    fs.rmSync(extra, { force: true })
+    await page(`__mo.disconnect(); await scanLibrary(); return 1`)
+  }
+  assert.equal(await page(`return allSongs.filter(s => !s.online).length`), SONGS.length)
+})
+
 test('abrir la app otra vez con un enlace se lo pasa a la ventana que ya está', { skip }, async () => {
   await page(`window.__jam = 0; window.__j = openJam; openJam = () => { __jam++ }; return 1`)
   const p = spawn(electronBin, [...(packaged ? [] : [ROOT, '--no-sandbox']), 'spotidownapp://amigos'], {

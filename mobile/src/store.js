@@ -7,13 +7,23 @@ export async function readJson(name, fallback) {
   try {
     const r = await Filesystem.readFile({ path: name, directory: Directory.Data, encoding: Encoding.UTF8 })
     return JSON.parse(r.data)
-  } catch { return fallback }
+  } catch {}
+  // si se cerró justo al cambiar el archivo, lo nuevo quedó completo en .tmp
+  try { return JSON.parse((await Filesystem.readFile({ path: name + '.tmp', directory: Directory.Data, encoding: Encoding.UTF8 })).data) }
+  catch { return fallback }
 }
 
-export async function writeJson(name, data) {
-  try {
-    await Filesystem.writeFile({ path: name, directory: Directory.Data, encoding: Encoding.UTF8, data: JSON.stringify(data), recursive: true })
-  } catch (e) { console.error('writeJson', name, e) }
+// Primero a un .tmp y luego se cambia por el bueno: si el sistema cierra la app a medio guardar no se
+// pierde tu biblioteca. Los guardados del mismo archivo van en fila
+const writing = new Map()
+export function writeJson(name, data) {
+  const text = JSON.stringify(data), dir = Directory.Data
+  const run = (writing.get(name) || Promise.resolve()).then(async () => {
+    await Filesystem.writeFile({ path: name + '.tmp', directory: dir, encoding: Encoding.UTF8, data: text, recursive: true })
+    await Filesystem.rename({ from: name + '.tmp', to: name, directory: dir, toDirectory: dir })
+  }).catch(e => console.error('writeJson', name, e))
+  writing.set(name, run)
+  return run
 }
 
 // Bytes ↔ base64 (en pedazos: con un arreglo grande, String.fromCharCode(...) truena)

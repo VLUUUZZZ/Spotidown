@@ -235,7 +235,10 @@ function openCollection(keepScroll = false) {
   $('view-collection').dataset.tile = c.tile || ''
   $('view-collection').dataset.hero = c.round ? 'round' : c.tile ? 'tile' : 'wide'
   cv.style.background = c.bg || ''
-  if (c.mosaic) {
+  // sólo se actualiza la página del artista: su foto ya está puesta
+  const keepPhoto = keepScroll && c.round && cv._vk === vk && cv.querySelector('img')
+  cv._vk = vk
+  if (keepPhoto) { /* se queda */ } else if (c.mosaic) {
     fillMosaic(cv, c.mosaic, c.songs, c.color)
     setHeroColor(tone(c.color, 0.32))
     // (luego, el color que más tienen sus portadas: el fijo a veces no combinaba con ellas)

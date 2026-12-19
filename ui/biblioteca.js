@@ -5,11 +5,17 @@
 // una canción recién descargada)
 let scanChain = Promise.resolve()
 function scanLibrary() { return (scanChain = scanChain.then(scanLibraryNow, scanLibraryNow)) }
+let libSig = null   // qué había la última vez: si no cambió nada, no se toca la pantalla
 async function scanLibraryNow() {
-  setStatus('Cargando biblioteca…')
+  if (libSig == null) setStatus('Cargando biblioteca…')
 
-  const [cache, files, cat] = await Promise.all([api.loadCache(), api.scanMusic(), api.netCatalog ? api.netCatalog() : null])
+  // Si no se pudo leer la carpeta se queda la música que ya se veía (antes desaparecía toda)
+  let failed = false
+  const [cache, files, cat] = await Promise.all([api.loadCache(),
+    api.scanMusic().catch(e => { console.error('leer música', e); failed = true; return [] }), api.netCatalog ? api.netCatalog() : null])
   if (cat && !netCatLoaded) { netCat = cat; netCatLoaded = true }   // después, lo que está en memoria manda
+  const sig = files.map(f => f.path + '@' + f.mtime).sort().join('\n') + '\n#' + Object.keys(netCat.songs).sort().join('\n')
+  if (libSig != null && (failed || sig === libSig)) { setBg('lfm', bgStatus.lfm); return }
   // cache = { version: 1, songs: { path → { title, artist, album, duration, mtime } } }
   // files = [{ path, mtime }]
 
@@ -45,8 +51,6 @@ async function scanLibraryNow() {
   songByPath  = new Map(allSongs.map(s => [s.path, s]))
   for (const [p, m] of Object.entries(netSeen)) if (!songByPath.has(p)) songByPath.set(p, prevMap.get(p) || netSongFromCatalog(p, m))
   groupsCache = null
-  refreshLibraryViews()
-  setStatus(`${allSongs.length} canciones`)
 
   // Only read new/modified MP3s, 8 at a time in parallel
   const uncached = files.filter(({ path: p, mtime }) => {
@@ -55,6 +59,10 @@ async function scanLibraryNow() {
   })
 
   const BATCH = 8
+  // Llegaron pocas (una descarga): se pinta una sola vez, ya con su título y carátula
+  if (libSig == null || !uncached.length || uncached.length > BATCH) refreshLibraryViews()
+  setStatus(`${allSongs.length} canciones`)
+
   for (let i = 0; i < uncached.length; i += BATCH) {
     setStatus(`Leyendo metadatos… ${i}/${uncached.length}`)
     await Promise.all(
@@ -79,7 +87,8 @@ async function scanLibraryNow() {
     scheduleRender()
   }
 
-  await api.saveCache(cache)
+  if (!failed) await api.saveCache(cache)
+  libSig = failed ? '' : sig
 
   if (uncached.length) {
     groupsCache = null
@@ -91,11 +100,20 @@ async function scanLibraryNow() {
   prepareWelcome()
 }
 
+// Mientras se acomoda una descarga (leerla, pasarle likes, quitar la de internet) se espera y se pinta una vez
+let refreshHold = 0, refreshPending = false
+function holdRefresh() { refreshHold++ }
+function releaseRefresh() {
+  if (--refreshHold > 0 || !refreshPending) return
+  refreshPending = false
+  refreshLibraryViews()
+}
 function refreshLibraryViews() {
+  if (refreshHold) { refreshPending = true; return }
   renderSidebar()
   const kind = viewKind(view)
   if (kind === 'home') buildHome()
-  else if (kind === 'search') buildSearch()
+  else if (kind === 'search') refreshSearch()
   else if (kind === 'browse') buildBrowse()
   else if (kind === 'collection') openCollection(true)
 }

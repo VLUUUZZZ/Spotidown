@@ -15,7 +15,8 @@ const fileUrl = uri => Capacitor.convertFileSrc(uri)
 
 async function walk(path, out) {
   let entries = []
-  try { entries = (await Filesystem.readdir({ path, directory: Directory.Documents })).files } catch { return out }
+  try { entries = (await Filesystem.readdir({ path, directory: Directory.Documents })).files }
+  catch (e) { if (!path) throw e; return out }   // (toda la carpeta ilegible no es "sin música")
   for (const e of entries) {
     const p = path ? `${path}/${e.name}` : e.name
     if (e.type === 'directory') await walk(p, out)

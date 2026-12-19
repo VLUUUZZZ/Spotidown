@@ -218,23 +218,47 @@ public class InternetPlugin extends Plugin {
                 long total = -1, done = 0;
                 final int CHUNK = 2 * 1024 * 1024;
                 int lastPct = -1;
+                String link = a.getContent();
+                int fails = 0, renewed = 0;
                 try (java.io.OutputStream out = cr.openOutputStream(uri)) {
+                    if (out == null) throw new java.io.IOException("no se pudo crear el archivo");
                     while (total < 0 || done < total) {
-                        okhttp3.Request req = new okhttp3.Request.Builder().url(a.getContent())
-                            .header("User-Agent", NetDownloader.UA).header("Range", "bytes=" + done + "-" + (done + CHUNK - 1)).build();
-                        try (okhttp3.Response r = http.newCall(req).execute()) {
-                            if (r.code() != 206 && r.code() != 200) throw new java.io.IOException("HTTP " + r.code());
-                            if (total < 0) {
-                                String cr2 = r.header("Content-Range");
-                                total = cr2 != null && cr2.contains("/") ? Long.parseLong(cr2.substring(cr2.lastIndexOf('/') + 1)) : r.body().contentLength();
+                        byte[] bytes;
+                        try {
+                            okhttp3.Request req = new okhttp3.Request.Builder().url(link)
+                                .header("User-Agent", NetDownloader.UA).header("Range", "bytes=" + done + "-" + (done + CHUNK - 1)).build();
+                            try (okhttp3.Response r = http.newCall(req).execute()) {
+                                if ((r.code() == 403 || r.code() == 410) && renewed < 2) {
+                                    // YouTube ya no acepta esa dirección: otra del mismo audio y se sigue donde iba
+                                    renewed++;
+                                    String fresh = null;
+                                    for (AudioStream s : StreamInfo.getInfo(ServiceList.YouTube, videoUrl(id)).getAudioStreams()) {
+                                        if (s.isUrl() && s.getDeliveryMethod() == DeliveryMethod.PROGRESSIVE_HTTP && s.getItag() == a.getItag()) { fresh = s.getContent(); break; }
+                                    }
+                                    if (fresh == null) throw new BadDownload("http " + r.code());
+                                    link = fresh;
+                                    continue;
+                                }
+                                if (r.code() != 206 && !(r.code() == 200 && done == 0)) throw new BadDownload("http " + r.code());
+                                String range = r.header("Content-Range");
+                                long size = range != null && range.contains("/") ? Long.parseLong(range.substring(range.lastIndexOf('/') + 1)) : r.body().contentLength();
+                                if (total >= 0 && size != total) throw new BadDownload("el audio cambió de tamaño");
+                                bytes = r.body().bytes();
+                                if (bytes.length == 0) throw new java.io.IOException("respuesta vacía");
+                                total = size > 0 ? size : bytes.length;
                             }
-                            byte[] bytes = r.body().bytes();
-                            if (bytes.length == 0) break;
-                            out.write(bytes);
-                            done += bytes.length;
-                            if (r.code() == 200) break;   // el servidor mandó todo de una vez
+                        } catch (BadDownload e) {
+                            throw e;
+                        } catch (java.io.IOException e) {
+                            // se fue la red un momento: se sigue donde iba (hasta 5 veces seguidas)
+                            if (++fails > 5) throw new java.io.IOException("network: " + e.getMessage(), e);
+                            Thread.sleep(1500);
+                            continue;
                         }
-                        int pct = total > 0 ? (int) (done * 100 / total) : 0;
+                        fails = 0;
+                        out.write(bytes);
+                        done += bytes.length;
+                        int pct = total > 0 ? (int) Math.min(100, done * 100 / total) : 0;
                         if (pct != lastPct) {
                             lastPct = pct;
                             JSObject p = new JSObject();
@@ -277,5 +301,10 @@ public class InternetPlugin extends Plugin {
                 call.resolve(r);
             } catch (Exception e) { call.reject(String.valueOf(e.getMessage()), e); }
         });
+    }
+
+    /** Un error de descarga que no se arregla volviendo a intentar. */
+    private static final class BadDownload extends java.io.IOException {
+        BadDownload(String m) { super(m); }
     }
 }

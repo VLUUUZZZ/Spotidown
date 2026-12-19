@@ -5,9 +5,8 @@
 import { Innertube } from 'youtubei.js/web'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import ytm from '../../../yt-music.js'
-import { capFetch } from './cap-fetch.js'
+import { capFetch, capChunk } from './cap-fetch.js'
 import { createPoTokenWeb } from './potoken-web.js'
-import { toBase64 } from '../store.js'
 
 const { CLIENTS, BOT, audioFormats, pick, isM4a, withPot, createYtMusic } = ytm
 const log = (...a) => console.log('[internet]', ...a)
@@ -69,6 +68,56 @@ async function listedUri(path) {
   return f ? f.uri : (await Filesystem.getUri({ path, directory: Directory.Documents })).uri
 }
 
+// En pedazos de 2 MB a un archivo .part (la biblioteca no lo ve a medias) que al terminar toma su nombre.
+// Si se va la red un momento sigue donde iba; si YouTube la rechaza, se pide otra dirección
+let dlChain = Promise.resolve()
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+async function downloadNow({ id, name }) {
+  const dir = { directory: Directory.Documents }, part = `Spotidown/.${id}.part`
+  let { f, url } = await audioFor(id)
+  let done = 0, total = 0, renewed = 0, fails = 0, last = -1
+  const restart = async () => { done = 0; total = 0; await Filesystem.writeFile({ path: part, ...dir, data: '', recursive: true }) }
+  try {
+    await restart()
+    while (!total || done < total) {
+      let r
+      try { r = await capChunk(url, { range: `bytes=${done}-${done + CHUNK - 1}` }) }
+      catch (e) {
+        if (++fails > 5) throw new Error('network: ' + (e?.message || e))
+        await sleep(1500); continue
+      }
+      if (r.status === 403 && renewed < 5) {   // (a veces rechaza dos o tres sesiones seguidas y la siguiente sí)
+        if (renewed++) await sleep(1000)
+        goodClient = null
+        await tokens.renew().catch(e => log('po token', e.message)); tube = null
+        const before = f.itag
+        ;({ f, url } = await audioFor(id))
+        if (f.itag !== before) await restart()   // otro formato: los pedazos no cuadran
+        continue
+      }
+      if (r.status !== 206 && r.status !== 200) throw new Error('http ' + r.status)
+      const [, from, size] = /bytes (\d+)-\d+\/(\d+)/.exec(r.range) || [, r.status === 200 ? 0 : done, r.status === 200 ? r.size : 0]
+      if (!r.size || +from !== done || (total && +size !== total)) {
+        if (++fails > 5) throw new Error('respuesta mala en el byte ' + done)
+        await (done && total && +size !== total ? restart() : sleep(1500)); continue
+      }
+      if (!+size) throw new Error('respuesta mala: sin tamaño')
+      total = +size
+      await Filesystem.appendFile({ path: part, ...dir, data: r.data })
+      done += r.size
+      fails = 0
+      const pct = Math.min(100, Math.floor(done * 100 / total))
+      if (pct !== last) listeners.downloadProgress.forEach(cb => cb({ id, pct: last = pct }))
+    }
+    const path = `Spotidown/${safeName(name || id)}.${isM4a(f) ? 'm4a' : 'webm'}`
+    await Filesystem.rename({ from: part, to: path, directory: Directory.Documents, toDirectory: Directory.Documents })
+    return { path: await listedUri(path) }
+  } catch (e) {
+    await Filesystem.deleteFile({ path: part, ...dir }).catch(() => {})
+    throw e
+  }
+}
+
 export const Internet = {
   search: async ({ q, pages }) => ({ items: (await music.search(q, pages)).map(asItem) }),
   albums: async ({ q }) => ({ items: await music.albums(q) }),
@@ -79,31 +128,11 @@ export const Internet = {
     const { f, url } = await audioFor(id, quality)
     return { url, mime: (f.mime_type || 'audio/mp4').split(';')[0], bitrate: f.average_bitrate || f.bitrate || 0 }
   },
-  // A Documentos/Spotidown (se ve en la app Archivos), en pedazos de 2 MB; si YouTube la corta, se
-  // pide la dirección otra vez con una sesión nueva (como en la compu)
-  download: async ({ id, name }) => {
-    let { f, url } = await audioFor(id)
-    const path = `Spotidown/${safeName(name || id)}.${isM4a(f) ? 'm4a' : 'webm'}`
-    let done = 0, total = 0, renewed = 0
-    await Filesystem.writeFile({ path, directory: Directory.Documents, data: '', recursive: true })
-    try {
-      while (!total || done < total) {
-        const r = await capFetch(url, { headers: { range: `bytes=${done}-${done + CHUNK - 1}` }, binary: true })
-        if (r.status === 403 && renewed < 2) { renewed++; goodClient = null; await tokens.renew(); tube = null; ({ url } = await audioFor(id)); continue }
-        if (r.status !== 206 && r.status !== 200) throw new Error('http ' + r.status)
-        const bytes = new Uint8Array(await r.arrayBuffer())
-        if (!bytes.length) throw new Error('respuesta vacía')
-        total = total || +(r.headers.get('content-range') || '').split('/')[1] || (r.status === 200 ? bytes.length : 0)
-        await Filesystem.appendFile({ path, directory: Directory.Documents, data: toBase64(bytes) })
-        done += bytes.length
-        const pct = total ? Math.floor(done * 100 / total) : 0
-        listeners.downloadProgress.forEach(cb => cb({ id, pct }))
-      }
-    } catch (e) {
-      await Filesystem.deleteFile({ path, directory: Directory.Documents }).catch(() => {})
-      throw e
-    }
-    return { path: await listedUri(path) }
+  // A Documentos/Spotidown (se ve en la app Archivos), una a la vez
+  download: song => {
+    const run = dlChain.then(() => downloadNow(song))
+    dlChain = run.catch(() => {})
+    return run
   },
   // Deja lista la sesión (PO token + youtubei.js) poco después de abrir la app: antes se armaba al
   // poner la primera canción y ésta tardaba más (o pasaba el límite de 12 s)

@@ -71,12 +71,20 @@ function renderSidebar() {
 
   const ul = $('lib-list')
   const keepTop = ul.scrollTop
+  // las filas que siguen igual se reutilizan (con su imagen ya cargada)
+  const before = new Map([...ul.children].filter(li => li.dataset.key).map(li => [li.dataset.key, li])), shown = ul.childElementCount
   ul.innerHTML = ''
   const rows = []
   const frag = { appendChild: li => rows.push(() => li) }
 
   const add = (...args) => rows.push(() => sidebarRow(...args))
   const sidebarRow = (key, nav, title, sub, fillThumb, round) => {
+    const old = before.get(key)
+    if (old && old.title === title && !old.querySelector('.ph')) {
+      const el = old.querySelector('.lib-sub')
+      if (el.textContent !== sub) el.textContent = sub
+      return old
+    }
     const li = document.createElement('li')
     li.dataset.key = key
     li.title = title
@@ -142,14 +150,15 @@ function renderSidebar() {
     ul.appendChild(f)
     markSidebar()
   }
-  put(0, 60)
+  const first = Math.max(60, shown)
+  put(0, first)
   ul.scrollTop = keepTop
   const more = from => {
     if (job !== sidebarJob || from >= rows.length) return
     put(from, from + 150)
     setTimeout(() => more(from + 150), 16)
   }
-  setTimeout(() => more(60), 300)
+  setTimeout(() => more(first), 300)
 }
 
 function markSidebar() {

@@ -152,7 +152,28 @@ function searchRow(s) {
 }
 
 let searchSongs = []
-function buildSearch() {
+// Cambió tu música (o terminó una descarga) con una búsqueda en pantalla: sólo se actualiza lo que cambió, sin
+// buscar otra vez en internet ni borrar los resultados (antes la lista se vaciaba y volvía a salir)
+function refreshSearch() {
+  const q = view.q
+  if (q == null) return
+  if (MOBILE_UI) {
+    if (!msr || msr.q !== q) { buildSearch(); return }
+    msr.m = searchMatches(q)
+    if (msr.netSongs) msr.netSongs = Online.dedupe(msr.netSongs, allSongs, songKey).map(s => songByPath.get(s.path) || s)
+    mSearchRender()
+    return
+  }
+  buildSearch(true)
+  const rows = [...$('search-net').children], left = new Set(Online.dedupe(rows.map(li => li._song), allSongs, songKey))
+  for (const li of rows) {
+    if (!left.has(li._song)) li.remove()
+    else if (li.querySelector('.dl-badge.prog') && !netDownloading.has(li._song.path)) li.replaceWith(searchRow(li._song))
+  }
+  if ($('search-net').childElementCount || $('search-net-msg').textContent) { $('search-songs-wrap').hidden = false; $('search-top').hidden = false }
+}
+
+function buildSearch(refresh = false) {
   const q = view.q
   const m = searchMatches(q)
   searchSongs = m.songs
@@ -180,6 +201,8 @@ function buildSearch() {
   gRow.closest('.shelf').hidden = !m.genres.length
   m.genres.slice(0, 12).forEach(g => gRow.appendChild(makeGenreCard(g)))
 
+  if (refresh) return
+  $('search-albums').querySelectorAll('.card.net').forEach(c => c.remove())   // las de la búsqueda anterior
   $('search-empty').textContent = none ? `No se encontraron resultados para "${q}".` : ''
   $('search-scroll').scrollTop = 0
   if (MOBILE_UI) mSearchStart(q, m)
@@ -339,7 +362,7 @@ function mSongRow(s, i, num) {
   const right = s.online
     ? (netDownloading.has(s.path) ? `<span class="dl-badge prog" style="--p:${netDownloading.get(s.path)}"></span>` : `<button class="m-sr-dl" title="Descargar">${svg(I.download)}</button>`)
     : `<span class="dl-badge">${svg(I.check, 12)}</span>`
-  return `<li class="m-sr${s === currentSong ? ' playing' : ''}" data-i="${i}">${num != null ? `<span class="m-sr-num">${num}</span>` : ''}${mThumb(s.cover)}` +
+  return `<li class="m-sr${s === currentSong ? ' playing' : ''}" data-i="${i}" data-path="${esc(s.path)}">${num != null ? `<span class="m-sr-num">${num}</span>` : ''}${mThumb(s.cover)}` +
     `<div class="m-sr-txt"><b>${esc(s.title)}</b><span>${num != null ? esc(s.album || s.artist || '') : 'Canción • ' + esc(s.artist || '')}</span></div>${right}` +
     `<button class="m-sr-more" title="Más">${svg(DOTS)}</button></li>`
 }
@@ -355,7 +378,7 @@ function mFillArtistPics(list, items) {
     if (it.t !== 'artist' || i > 40 || !api.artistInfo) return
     api.artistInfo(it.name).then(info => {
       const el = list.querySelector(`li[data-i="${i}"] .m-sr-img`)
-      if (info?.picture && el) el.innerHTML = `<img src="${esc(info.picture)}" alt="">`
+      if (info?.picture && el && el.querySelector('img')?.getAttribute('src') !== info.picture) el.innerHTML = `<img src="${esc(info.picture)}" alt="">`
     }).catch(() => {})
   })
 }
@@ -367,7 +390,18 @@ function mSearchRender() {
   const items = mSearchItems()
   msr.items = items
   const list = $('m-search-list')
-  list.innerHTML = items.map(mSearchRow).join('')
+  // las filas que no cambiaron se quedan (con su carátula ya cargada): sólo cambia su lugar
+  const old = new Map()
+  for (const li of list.children) if (li._html) old.set(li._html, li)
+  const tpl = document.createElement('template')
+  list.replaceChildren(...items.map((it, i) => {
+    const html = mSearchRow(it, '')
+    let li = old.get(html)
+    old.delete(html)
+    if (!li) { tpl.innerHTML = html; li = tpl.content.firstElementChild; li._html = html }
+    li.dataset.i = i
+    return li
+  }))
   const waiting = api.netSearch && msr.netSongs == null && !msr.netErr
   $('m-search-msg').textContent = waiting ? 'Buscando en internet…' : msr.netErr || (items.length ? '' : `No se encontraron resultados para "${msr.q}".`)
   mFillArtistPics(list, items)

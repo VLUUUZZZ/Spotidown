@@ -12,7 +12,7 @@ import { Share } from '@capacitor/share'
 import { TextToSpeech } from '@capacitor-community/text-to-speech'
 import { createLastfm } from './lastfm-web.js'
 import { createGemini, weatherFor } from './gemini-web.js'
-import { getJson, toBase64 } from './store.js'
+import { getJson, toBase64, readJson, writeJson } from './store.js'
 import { ytVideos } from './youtube-web.js'
 import { songKey } from './song-key.mjs'
 import { hdCover } from './covers-hd.js'
@@ -80,17 +80,7 @@ let netMeta = null
 const netMetaLoad = async () => netMeta || (netMeta = await readJson('net-meta.json', {}))
 
 // ── Archivos de la app (en escritorio: la carpeta userData) ──────────────────
-async function readJson(name, fallback) {
-  try {
-    const r = await Filesystem.readFile({ path: name, directory: Directory.Data, encoding: Encoding.UTF8 })
-    return JSON.parse(r.data)
-  } catch { return fallback }
-}
-async function writeJson(name, data) {
-  try {
-    await Filesystem.writeFile({ path: name, directory: Directory.Data, encoding: Encoding.UTF8, data: JSON.stringify(data) })
-  } catch (e) { console.error('writeJson', name, e) }
-}
+// (readJson y writeJson: store.js)
 
 // Análisis de las mezclas que se va midiendo en el celular
 const mixPending = {}
@@ -107,9 +97,9 @@ async function flushMix() {
 let scanPromise = null
 function scanOnce() {
   if (!scanPromise) {
-    scanPromise = Music.scan().then(r => r.songs).catch(e => { console.error('scan', e); return [] })
+    scanPromise = Music.scan().then(r => r.songs)   // (si falla, la interfaz deja la música que ya se veía)
     // La siguiente vez (al volver a la app) se vuelve a buscar
-    scanPromise.finally(() => setTimeout(() => { scanPromise = null }, 2000))
+    scanPromise.catch(() => {}).then(() => setTimeout(() => { scanPromise = null }, 2000))
   }
   return scanPromise
 }
@@ -127,7 +117,7 @@ function saveSnap(cache) {
 async function realCache() {
   // La caché trae título, artista… de lo que ya se leyó; lo nuevo se llena con lo que
   // Android ya sabe de cada canción (así la lista sale completa desde el primer momento)
-  const [cache, found] = await Promise.all([readJson('music-cache.json', { version: 1, songs: {} }), scanOnce()])
+  const [cache, found] = await Promise.all([readJson('music-cache.json', { version: 1, songs: {} }), scanOnce().catch(e => { console.error('scan', e); return [] })])
   for (const s of found) {
     const c = cache.songs[s.path]
     if (!c || c.mtime !== s.mtime) {
@@ -142,8 +132,9 @@ let fastCache = !!snap?.songs, fastFiles = fastCache
 function checkLater() {
   if (fastCache || fastFiles) return
   setTimeout(async () => {
-    const real = await realCache()
-    const found = new Set((await scanOnce()).map(x => x.path))
+    const real = await realCache(), list = await scanOnce().catch(() => null)
+    if (!list) return
+    const found = new Set(list.map(x => x.path))
     for (const p of Object.keys(real.songs)) if (!found.has(p)) delete real.songs[p]
     if (snapSig(real) === snapSig(snap)) return
     saveSnap(real)
