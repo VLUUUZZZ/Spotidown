@@ -94,6 +94,30 @@ async function flushMix() {
   await writeJson('mix-features.json', store)
 }
 
+// ── iPhone: cada instalación nueva (Impactor) le cambia la carpeta a la app ──
+// …/Data/Application/<otra>/Documents/…: tus me gusta, historial, títulos, carátulas y letras de las descargadas
+// estaban guardados con la carpeta vieja y la app ya no los encontraba. Al abrir se cambian a la de ahora
+// (una vez por instalación) y se vuelve a cargar para que la interfaz los lea ya bien
+if (IOS) (async () => {
+  try {
+    const uri = (await Filesystem.getUri({ path: '', directory: Directory.Documents })).uri
+    const cur = /\/Data\/Application\/([0-9A-F-]{36})\//i.exec(uri)?.[1]
+    if (!cur || localStorage.getItem('sd.container') === cur) return
+    const to = `/Data/Application/${cur}/`, fix = t => t.replace(/\/Data\/Application\/[0-9A-F-]{36}\//gi, to)
+    let changed = false
+    for (const k of Object.keys(localStorage)) {
+      const v = localStorage.getItem(k)
+      if (v && fix(v) !== v) { localStorage.setItem(k, fix(v)); changed = true }
+    }
+    for (const name of ['net-meta.json', 'music-cache.json', 'my-lyrics.json', 'net-lyrics.json', 'mix-features.json', 'internet-songs.json']) {
+      const r = await Filesystem.readFile({ path: name, directory: Directory.Data, encoding: Encoding.UTF8 }).catch(() => null)
+      if (r && fix(r.data) !== r.data) { await writeJson(name, JSON.parse(fix(r.data))); changed = true }
+    }
+    localStorage.setItem('sd.container', cur)
+    if (changed) location.reload()
+  } catch (e) { console.error('carpeta nueva', e) }
+})()
+
 // ── Música: una sola búsqueda en el celular sirve para la caché y la lista ───
 let scanPromise = null
 function scanOnce() {

@@ -141,10 +141,22 @@ export const Internet = {
   albums: async ({ q }) => ({ items: await music.albums(q) }),
   album: async ({ url }) => ({ items: (await music.album(url)).map(asItem) }),
   related: async ({ id }) => ({ items: (await music.related(id)).map(asItem) }),
-  // En el iPhone el reproductor pide la dirección de googlevideo directo (con el PO token en "pot")
+  // En el iPhone el reproductor pide la dirección de googlevideo directo (con el PO token en "pot").
+  // Hay sesiones de BotGuard en las que YouTube no confía: entrega el primer MiB y luego 403, y la canción se
+  // queda en el minuto. Antes de darla se prueba un pedacito de después del primer MiB; si lo rechaza, sesión
+  // nueva (como hace la compu en net-cache.js). Sin esto, una sesión mala cortaba todas las canciones
   stream: async ({ id, quality = 'normal' }) => {
-    const { f, url } = await audioFor(id, quality)
-    return { url, mime: (f.mime_type || 'audio/mp4').split(';')[0], bitrate: f.average_bitrate || f.bitrate || 0 }
+    for (let renewed = 0; ; renewed++) {
+      const { f, url } = await audioFor(id, quality)
+      const out = { url, mime: (f.mime_type || 'audio/mp4').split(';')[0], bitrate: f.average_bitrate || f.bitrate || 0 }
+      const size = +f.content_length || 0
+      if (size && size < 1200000) return out   // cabe en el primer MiB: no hay qué probar
+      const r = await capChunk(url, { range: 'bytes=1100000-1100999' }).catch(() => null)
+      if (!r || r.status !== 403 || renewed >= 2) return out   // (sin red: que lo intente el reproductor)
+      log('audio', id, 'YouTube no confió en la sesión: otra')
+      goodClient = null
+      await tokens.renew().catch(e => log('po token', e.message)); tube = null
+    }
   },
   // A Documentos/Spotidown (se ve en la app Archivos), una a la vez
   download: song => {
