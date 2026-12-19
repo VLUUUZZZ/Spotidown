@@ -47,6 +47,20 @@ npm run movil:instalar
 npm run movil:apk        # APK en mobile/android/app/build/outputs/apk/debug/
 ```
 
+## Lo mismo en las tres versiones
+
+Lo que se toca está en `ui/` y es el mismo código para todos; cada sistema sólo cambia cómo se llega:
+
+| Función | Escritorio | Android | iPhone |
+|---|---|---|---|
+| "Oye Nat" y dictado | Whisper en la compu (~77 MB la primera vez) | Dictado del sistema | Dictado del sistema |
+| Al ritmo de tu paso | Escoges caminando, trotando o corriendo | Sensor de movimiento | Sensor de movimiento |
+| Accesos rápidos (`spotidownapp://…`, `ui/enlaces.js`) | Clic derecho en el ícono | Mantener el ícono y widget | Mantener el ícono, Atajos y Siri |
+| Compartir tarjetas | Se guarda la imagen | Menú de compartir | Menú de compartir |
+| Música tuya | Carpeta Música | Carpeta Music | Archivos → Spotidown |
+
+Sólo en escritorio: Claude como cerebro de Nat, la voz Dalia y el análisis de audio de canciones nuevas (los celulares usan el que ya hizo la compu).
+
 ## Lo que pasó del celular al escritorio
 
 | Escritorio | De dónde viene (mobile/) | Qué hace |

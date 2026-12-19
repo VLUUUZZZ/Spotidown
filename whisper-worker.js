@@ -7,12 +7,13 @@
 // Whisper espera) y sólo una parte de los núcleos. Es un proceso aparte y no un hilo porque en Linux
 // la prioridad es por hilo: se baja aquí, antes de que existan los demás, y todos la heredan
 const os = require('os')
-try { os.setPriority(19) } catch {}
+// (al micrófono le toca contestar rápido: main.js le pide prioridad normal)
+try { os.setPriority(+(process.env.WHISPER_NICE ?? 19)) } catch {}
 const send = m => process.send(m)
 const workerData = { cacheDir: process.env.WHISPER_CACHE }
 const THREADS = Math.max(2, Math.min(4, Math.floor(os.availableParallelism() / 3)))
 
-const MODEL = 'onnx-community/whisper-small_timestamped'
+const MODEL = process.env.WHISPER_MODEL || 'onnx-community/whisper-small_timestamped'
 const RATE = 16000
 const SEG = 60, OVERLAP = 5   // tramos de 60 s que se enciman 5 s: así se puede decir cuánto lleva
 
@@ -63,7 +64,21 @@ async function run(pcm, language) {
   return words
 }
 
-process.on('message', async ({ pcm, language = 'spanish' }) => {
+process.on('message', async ({ pcm, language = 'spanish', text, hint }) => {
+  if (text) {   // una frase corta del micrófono: sólo el texto
+    try {
+      const { tokenizer, processor, model } = await load()
+      // hint: cómo suenan las órdenes (va como "lo que se dijo antes"); sin esa pista escribe "Oye, no" u
+      // "Oye, na" en lugar de "Oye Nat"
+      const ids = t => tokenizer.encode(t, { add_special_tokens: false })
+      const start = [...(hint ? ids('<|startofprev|> ' + hint) : []), ...ids('<|startoftranscript|><|es|><|transcribe|><|notimestamps|>')]
+      const { input_features } = await processor(pcm)
+      const out = await model.generate({ input_features, decoder_input_ids: start, max_new_tokens: 60 })
+      send({ type: 'text', text: tokenizer.decode(out.tolist()[0].slice(start.length).map(Number), { skip_special_tokens: true }) })
+    }
+    catch (e) { send({ type: 'error', error: e?.message || String(e) }) }
+    return
+  }
   try { send({ type: 'done', words: await run(pcm, language) }) }
   catch (e) { send({ type: 'error', error: e?.message || String(e) }) }
 })

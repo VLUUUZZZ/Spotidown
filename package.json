@@ -68,7 +68,14 @@
         "entry": {
           "Name": "Spotidown",
           "Comment": "Mi música con DJ",
-          "Categories": "AudioVideo;Audio;Player;"
+          "Categories": "AudioVideo;Audio;Player;",
+          "MimeType": "x-scheme-handler/spotidownapp;"
+        },
+        "desktopActions": {
+          "dj": { "Name": "Iniciar DJ Nat", "Exec": "/opt/Spotidown/spotidown spotidownapp://dj" },
+          "voz": { "Name": "Oye Nat (manos libres)", "Exec": "/opt/Spotidown/spotidown spotidownapp://voz" },
+          "paso": { "Name": "Al ritmo de tu paso", "Exec": "/opt/Spotidown/spotidown spotidownapp://paso" },
+          "amigos": { "Name": "Escuchar con amigos", "Exec": "/opt/Spotidown/spotidown spotidownapp://amigos" }
         }
       },
       "maintainer": "Spotidown"

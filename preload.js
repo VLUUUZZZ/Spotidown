@@ -60,6 +60,12 @@ contextBridge.exposeInMainWorld('api', {
   netCatalogSave:   (cat)     => ipcRenderer.invoke('net-catalog-save', cat),
   netImg:           (url)     => 'spotidown://img/?u=' + encodeURIComponent(url),
   onNetProgress:    (cb)      => ipcRenderer.on('net-progress', (_, p) => cb(p)),
+  // Micrófono (Whisper en la compu) y enlaces spotidownapp://…
+  voiceHear:        (pcm, names) => net('voice-hear', pcm, names),
+  voiceStop:        ()        => ipcRenderer.send('voice-stop'),
+  onVoiceProgress:  (cb)      => ipcRenderer.on('voice-progress', (_, pct) => cb(pct)),
+  firstLink:        ()        => ipcRenderer.invoke('first-link'),
+  onOpenLink:       (cb)      => ipcRenderer.on('open-link', (_, url) => cb(url)),
   // Artista, carátulas grandes y registro de cortes de la voz
   artistInfo:       (name)    => ipcRenderer.invoke('artist-info', name),
   lastfmSimilarArtists: (name) => ipcRenderer.invoke('similar-artists', name),

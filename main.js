@@ -42,6 +42,20 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'spotidown', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
 ])
 
+// Una sola ventana: abrirla otra vez (o un enlace spotidownapp://… del clic derecho en el ícono) le avisa
+// a la que ya está. Si el enlace es el que abre la app, se guarda hasta que la interfaz lo pida
+const linkIn = argv => argv.find(a => /^spotidownapp:/i.test(a)) || null
+let firstLink = linkIn(process.argv)
+const mainInstance = app.requestSingleInstanceLock()
+if (!mainInstance) app.quit()
+app.on('second-instance', (_, argv) => {
+  const win = BrowserWindow.getAllWindows()[0], link = linkIn(argv)
+  if (!win) return
+  if (link) toRenderer('open-link', link)
+  else { if (win.isMinimized()) win.restore(); win.focus() }
+})
+ipcMain.handle('first-link', () => { const l = firstLink; firstLink = null; return l })
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280, height: 800,
@@ -82,6 +96,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  if (!mainInstance) return
   protocol.handle('spotidown', req => internet.handle(req))
   // El reproductor incrustado de YouTube no carga sin "Referer" (la app es file://)
   session.defaultSession.webRequest.onBeforeSendHeaders(
@@ -415,6 +430,46 @@ ipcMain.handle('lyrics-generate', wrap(async (songPath, pcm, plain) => {
     w.kill()
   }
 }))
+// Micrófono ("Oye Nat" y dictado): una frase corta → texto, con el mismo Whisper chico que el celular
+// (~77 MB, se baja la primera vez). El proceso se queda listo entre frases y se cierra solo a los 3 min
+// sin usarse, o al apagar el manos libres
+let ear = null, earIdle = null, earChain = Promise.resolve()
+function earClose() { clearTimeout(earIdle); ear?.kill(); ear = null }
+async function earHear(pcm, names) {
+  clearTimeout(earIdle)
+  if (!ear) {
+    if (os.freemem() < 0.9 * 1024 ** 3) throw new Error('hay poca memoria libre: cierra algún programa')   // usa ~0.8 GB
+    const w = ear = fork(path.join(__dirname, 'whisper-worker.js'), [], {
+      serialization: 'advanced',
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', WHISPER_CACHE: path.join(app.getPath('userData'), 'whisper'),
+        WHISPER_MODEL: 'onnx-community/whisper-base', WHISPER_NICE: '0' },
+    })
+    w.on('exit', () => { if (ear === w) ear = null })
+  }
+  const w = ear
+  return new Promise((ok, bad) => {
+    const end = (fn, v) => { w.off('message', onMsg); w.off('exit', onExit); w.off('error', bad); fn(v) }
+    const onExit = () => end(bad, new Error('el micrófono se apagó'))
+    const onMsg = m => {
+      if (m.type === 'progress') toRenderer('voice-progress', m.pct)
+      else if (m.type === 'text') end(ok, String(m.text || '').trim())
+      else if (m.type === 'error') end(bad, new Error(m.error))
+    }
+    w.on('message', onMsg); w.on('exit', onExit); w.on('error', bad)
+    w.send({ pcm, text: true, hint: `${names.length ? `Oye Nat, pon ${names.join(', ')}. ` : ''}Oye Nat, siguiente. Nat, pausa. Oye Nat, súbele. Nat, cambia de vibra. Oye Nat, pon corridos.` })
+  }).finally(() => { clearTimeout(earIdle); earIdle = setTimeout(earClose, 3 * 60000) })
+}
+ipcMain.handle('voice-hear', wrap(async (pcm, names) => {
+  // artistas que más oyes: así entiende sus nombres
+  names = (Array.isArray(names) ? names : []).slice(0, 8).map(n => String(n).replace(/[<>|]/g, '').slice(0, 30))
+  if (!(pcm instanceof Float32Array) || pcm.length < 4000 || pcm.length > 16000 * 30) throw new Error('no se pudo leer el micrófono')
+  const run = earChain.then(() => earHear(pcm, names))   // una frase a la vez
+  earChain = run.catch(() => {})
+  return run
+}))
+ipcMain.on('voice-stop', earClose)
+app.on('before-quit', earClose)
+
 // Los bytes de un archivo de audio de tu música (para decodificarlo en la ventana)
 ipcMain.handle('read-audio', wrap(async filePath => {
   const f = String(filePath)

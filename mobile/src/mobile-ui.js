@@ -528,8 +528,6 @@ function setupExtras() {
 // ── DJ Nat como el DJ de Spotify ──
 // Sin chat: el DJ se ve en Reproduciendo (orbe grande mientras habla, "DJ" + la vibra arriba) y
 // el botón del DJ abre la hoja "¿Qué te gustaría escuchar?" con sugerencias y el micrófono.
-const MOOD_PHRASE = { 'm-triste': 'tristes pa la noche', 'm-bailar': 'para bailar', 'm-peda': 'pa la peda',
-  'm-romance': 'románticas', 'm-chill': 'tranquilas', 'm-energia': 'con energía', 'm-feliz': 'alegres' }
 function setupDj() {
   const sd = window.sd, body = document.body
   // El panel del DJ (con el texto) no se usa en el celular: se va a Reproduciendo
@@ -640,7 +638,7 @@ function setupDj() {
     if (c.dataset.jam) { closeSheet(); window.openJam?.(); return }
     if (c.dataset.step) { closeSheet(); window.setStepMode?.(!document.body.classList.contains('m-stepmode')); return }
     if (c.dataset.ded) { closeSheet(); window.openDedicate?.(sd.currentSong); return }
-    send(c.textContent)
+    closeSheet(); window.djPick(c.textContent)
   })
   // Micrófono: dictado de Android (pide permiso la primera vez)
   sheet.querySelector('.m-dj-mic').addEventListener('click', async () => {
@@ -699,39 +697,10 @@ function setupDj() {
     else { hfListening = false; SpeechRecognition.stop?.().catch(() => {}) }
   }
 
-  // Enlaces spotidownapp://… (Atajos de iPhone, Siri, accesos del ícono, widget de Android):
-  // dj, cambia, siguiente, anterior, pausa, play, voz, paso, amigos, resumen, pide?q=…
-  window.__deepLink = url => {
-    let u
-    try { u = new URL(url) } catch { return }
-    const what = (u.host || u.pathname.replace(/^\/+/, '')).toLowerCase(), q = u.searchParams.get('q') || u.searchParams.get('texto')
-    const go = {
-      dj: () => { if (!sd.dj.on) sd.djStart() },
-      cambia: () => sd.dj.on ? sd.djSwitch() : sd.djStart(),
-      siguiente: () => window.userNext?.(), anterior: () => window.prevSong?.(),
-      pausa: () => window.userPause?.(), play: () => { if ($('audio').paused) window.togglePlay?.() },
-      voz: () => { if (!handsFree) setHandsFree(true) },
-      paso: () => { if (!body.classList.contains('m-stepmode')) window.setStepMode?.(true) },
-      amigos: () => window.openJam?.(), resumen: () => window.openWrap?.(),
-      pide: () => q && sd.djAsk(q),
-    }[what]
-    go?.()
-  }
+  // (los enlaces spotidownapp://… están en ui/enlaces.js, iguales en las tres versiones)
+  window.setHandsFree = on => { if (on !== handsFree) setHandsFree(on) }
+  window.__deepLink = window.openLink
 
-  // Sugerencias armadas con tu música (géneros, moods y artistas que más tienes)
-  const suggestions = () => {
-    const gg = window.getGenreGroups?.()
-    const out = []
-    if (gg) {
-      for (const g of gg.genres.slice(0, 6)) {
-        const m = gg.moods.find(m => MOOD_PHRASE[m.key] && m.songs.filter(s => g.songs.includes(s)).length >= 8 && !out.some(o => o.includes(MOOD_PHRASE[m.key])))
-        out.push(m ? `${g.name} ${MOOD_PHRASE[m.key]}` : `Puro ${g.name.toLowerCase()}`)
-      }
-    }
-    const artists = window.getGroups?.().artistList?.filter(a => a.name !== 'Artista desconocido').sort((a, b) => b.songs.length - a.songs.length) || []
-    for (const a of artists.slice(0, 3)) out.splice(1 + out.length % 3, 0, `Algo como ${a.name}`)
-    return out.slice(0, 8)
-  }
   function openSheet() {
     const s = sd.currentSong
     sheet.querySelector('.m-dj-now').hidden = !s
@@ -746,7 +715,7 @@ function setupDj() {
       `<button data-step="1">${document.body.classList.contains('m-stepmode') ? 'Apagar ritmo de tu paso' : '🏃 Al ritmo de tu paso'}</button>` +
       (s ? '<button data-ded="1">💌 Dedicar esta canción</button>' : '') +
       '<button data-jam="1">👥 Escuchar con amigos</button>' +
-      suggestions().map(t => `<button>${esc(t)}</button>`).join('')
+      window.djSuggestions().map(t => `<button>${esc(t)}</button>`).join('')
     input.value = ''
     markMic()
     sheet.hidden = false

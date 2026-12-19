@@ -259,6 +259,47 @@ test('Oye Nat: órdenes de voz', { skip }, async () => {
   assert.deepEqual(r, { notMe: false, next: true, louder: true, paused: true, asked: 'pon algo para limpiar la casa' })
 })
 
+test('enlaces spotidownapp://: hacen lo mismo en las tres versiones y lo desconocido no hace nada', { skip }, async () => {
+  const r = await page(`
+    const out = {}, a = djAsk, n = userNext, j = openJam
+    djAsk = t => { out.pide = t }; userNext = () => { out.sig = true }; openJam = () => { out.jam = true }
+    openLink('spotidownapp://pide?q=corridos%20tumbados'); openLink('spotidownapp://siguiente'); openLink('spotidownapp://amigos/')
+    openLink('spotidownapp://constructor'); openLink('https://example.com/siguiente'); openLink('nada')
+    djAsk = a; userNext = n; openJam = j
+    openLink('spotidownapp://paso')
+    out.paso = document.querySelectorAll('.pace-ov [data-spm]').length
+    document.querySelector('.pace-ov').remove()
+    return out`)
+  assert.deepEqual(r, { pide: 'corridos tumbados', sig: true, jam: true, paso: 3 })
+})
+
+test('abrir la app otra vez con un enlace se lo pasa a la ventana que ya está', { skip }, async () => {
+  await page(`window.__jam = 0; window.__j = openJam; openJam = () => { __jam++ }; return 1`)
+  const p = spawn(electronBin, [...(packaged ? [] : [ROOT, '--no-sandbox']), 'spotidownapp://amigos'], {
+    env: { ...process.env, SPOTIDOWN_TEST: '1', SPOTIDOWN_DATA: path.join(tmp, 'datos'), SPOTIDOWN_MUSIC: path.join(tmp, 'musica') }, stdio: 'ignore' })
+  const closed = new Promise(r => p.on('exit', r))
+  try {
+    await until(`return __jam === 1`, 10000)
+    await Promise.race([closed, sleep(5000).then(() => { throw new Error('la segunda no se cerró') })])
+  } finally { p.kill(); await page(`openJam = __j; return 1`) }
+})
+
+test('micrófono de escritorio: corta la frase al callarte y no transcribe ruido ni música larga', { skip }, async () => {
+  const r = await page(`
+    const got = [], cut = __phraseCutter(p => got.push(+(p.length / 16000).toFixed(1)))
+    const feed = (sec, amp) => { for (let i = 0; i < sec * 16000 / 512; i++) cut(Float32Array.from({ length: 512 }, () => (Math.random() * 2 - 1) * amp)) }
+    feed(2, 0.002); const noise = got.length
+    feed(1.5, 0.2); feed(1, 0.002); const one = got.slice()
+    feed(0.15, 0.2); feed(1, 0.002); const click = got.length
+    feed(12, 0.2); feed(1, 0.002); const long = got.length
+    feed(1, 0.2); feed(1, 0.002)
+    return { noise, one, click, long, after: got.length }`)
+  assert.equal(r.noise, 0)
+  assert.equal(r.one.length, 1)
+  assert.ok(r.one[0] > 1.9 && r.one[0] < 3, 'dura ' + r.one[0])
+  assert.equal(r.click, 1); assert.equal(r.long, 1); assert.equal(r.after, 2)
+})
+
 test('al ritmo de tu paso: detecta que caminas y le avisa a Nat una sola vez', { skip }, async () => {
   const r = await page(`
     let called = []; const orig = playAtPace; playAtPace = (spm, mode) => called.push([mode, spm])

@@ -10,7 +10,7 @@ const VOICE_CMDS = [
   [/^(?:b[aá]jale|m[aá]s bajito|menos volumen|baja (?:el )?volumen)/, () => setVolume(Math.max(0, volume - 0.15))],
   [/^(?:cambia(?:le)?(?: de)? (?:vibra|estilo|rollo)|otra vibra|otro estilo|otro rollo|cambia)$/, () => dj.on ? djSwitch('voz') : djStart()],
   [/^(?:me gusta|dale like|gu[aá]rdala|esta me gusta)/, () => { if (currentSong && !likedPaths.has(currentSong.path)) toggleLike(currentSong) }],
-  [/^(?:qu[eé] canci[oó]n es|c[oó]mo se llama(?: esta)?|qui[eé]n canta)/, () => {
+  [/^(?:qu[eé] canci[oó]n ?es|c[oó]mo se llama(?: esta)?|qui[eé]n canta)/, () => {
     if (!currentSong) return
     const t = `Es ${currentSong.title}${currentSong.artist ? ', de ' + currentSong.artist : ''}.`
     djVoice(t).then(f => speak(t, f))
