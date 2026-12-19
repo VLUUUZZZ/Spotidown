@@ -164,7 +164,7 @@ async function lyricsSearch() {
     box.appendChild(b)
   }
 }
-const getDurOf = song => (song === currentSong && isFinite(audio.duration) ? audio.duration : 0)
+const getDurOf = song => (song === currentSong && isFinite(audio.duration) ? getDur() : 0)
 for (const id of ['lyr-q-title', 'lyr-q-artist']) {
   $(id).addEventListener('input', () => {
     if (!lyrEdit) return

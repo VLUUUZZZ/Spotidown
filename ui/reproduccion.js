@@ -5,6 +5,7 @@ function playList(songs, idx, ctx) {
   if (!songs.length) return
   if (dj.on && ctx !== DJ_CTX) djStop()   // elegiste otra cosa: el DJ se retira
   playContext = ctx
+  autoPicks.clear()
   filtered = [...songs]
   if (idx == null || idx < 0) idx = shuffle ? Math.floor(Math.random() * filtered.length) : 0
   currentIdx = idx
@@ -91,7 +92,6 @@ function loadAndPlay(idx) {
   countedSong = null
   // Última canción de la lista: se prepara lo que sigue para que el cambio sea inmediato
   if (dj.on && playContext === DJ_CTX) { if (!upcoming(1).length) djPrepare((song.duration || 0) * 1000) }
-  else if (!upcoming(1).length && repeatMode !== 1) prefetchRadio(song)
 
   if (audioCtx.state === 'suspended') audioCtx.resume()
   netLoad++
@@ -545,26 +545,64 @@ function nextSong() {
   }
 }
 
-function prefetchRadio(song) {
-  const q = lookupOf(song)
-  if (!lfm.ready || !q) return
-  api.lastfmSimilar(q).catch(() => {})
+// ── Se acaba lo que pusiste (una canción de la búsqueda, un álbum, una lista) y la música sigue sola con
+// algo parecido. Se busca mientras todavía suena: con el teléfono bloqueado, al quedarse en silencio el
+// iPhone duerme la app y ya no alcanzaba a buscar nada
+let autoJob = null, autoTriedAt = 0, autoLast = null, autoplaying = false, autoWaiting = false
+const autoPicks = new Set()   // las que puso la app (para el título de la fila)
+const sameSong = (a, b) => a === b || (!!a && !!b && songKey(a) === songKey(b))   // (al descargarla cambia el objeto)
+// Invitado en "Escuchar con amigos": lo que sigue lo pone el anfitrión
+const autoAllowed = () => !!currentSong && !dj.on && repeatMode !== 1 && jam.role !== 'guest'
+function prepareNext() {
+  const song = currentSong
+  if (!autoAllowed() || upcoming(1).length) return Promise.resolve(false)
+  if (autoJob && sameSong(autoJob.song, song)) return autoJob.p
+  const job = autoJob = { song }
+  autoTriedAt = Date.now()
+  job.p = moreLike(song, filtered).then(list => {
+    if (autoJob !== job || !sameSong(currentSong, song) || !autoAllowed() || upcoming(1).length || !list.length) return false
+    const at = filtered.length
+    filtered.push(...list)
+    if (shuffle && shuffleQueue.length) list.forEach((_, k) => shuffleQueue.push(at + k))
+    list.forEach(s => autoPicks.add(s))
+    if (rightMode === 'queue') renderQueue()
+    else if (rightMode === 'np') renderNpNext()
+    netPrefetchNext()   // el enlace de la siguiente también queda listo
+    return true
+  }).catch(e => { console.error('seguir con parecidas', e); return false })
+    .finally(() => { if (autoJob === job) autoJob = null })
+  return job.p
 }
+// A los 3 s de empezar la última de la fila; si no se pudo (sin red), otra vez cada 20 s mientras suene
+audio.addEventListener('timeupdate', () => {
+  if (repeatMode !== 0 || audio.currentTime < 3 || autoJob || Date.now() - autoTriedAt < (sameSong(autoLast, currentSong) ? 20000 : 0)) return
+  if (!autoAllowed() || upcoming(1).length) return
+  autoLast = currentSong
+  prepareNext()
+})
 
-// Se acabó la lista (p. ej. un resultado de búsqueda) y no hay repetición:
-// sigue con canciones parecidas a la última, como la reproducción automática de Spotify
-let autoplaying = false
 async function autoplay() {
   if (dj.on) { djNextBlock(); return }
-  if (autoplaying || !currentSong) return
+  if (autoplaying || !autoAllowed()) return
   autoplaying = true
+  autoWaiting = false
+  const from = currentSong
   try {
-    await startRadio(currentSong, { quiet: true })
-    if (filtered.length > 1) nextSong()
+    if (!upcoming(1).length) setBg('radio', 'Buscando algo parecido…')
+    for (let i = 0; i < 2 && !upcoming(1).length && sameSong(currentSong, from); i++) await prepareNext()
+    if (!sameSong(currentSong, from)) return   // ya pusiste otra
+    if (upcoming(1).length) nextSong()
+    else if (audio.ended || audio.paused) {
+      autoWaiting = true   // sigue sola en cuanto regrese el internet
+      notify('No encontré con qué seguir', navigator.onLine ? 'Pon otra canción o intenta más tarde.' : 'No hay internet. Sigo en cuanto regrese.')
+    }
   } finally {
     autoplaying = false
+    setBg('radio', '')
   }
 }
+audio.addEventListener('play', () => { autoWaiting = false })
+window.addEventListener('online', () => setTimeout(() => { if (autoWaiting && audio.paused) autoplay() }, 2000))
 
 function prevSong() {
   if (!filtered.length) return

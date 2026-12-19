@@ -194,6 +194,7 @@ const mediaSessionShim = {
     MediaSession.setPlaybackState({ playbackState: s }).catch(() => {})
   },
   get playbackState() { return 'none' },
+  ownPosition: true,   // (setupExtraButtons manda por dónde va)
   setActionHandler(action, fn) {
     handlers[action] = fn
     MediaSession.setActionHandler({ action }, fn ? d => fn(d) : null).catch(() => {})
@@ -244,8 +245,9 @@ function setupExtraButtons() {
   // barra de la notificación y de la isla avanza sola; se manda al cambiar algo y cada 5 s.
   const audio = document.getElementById('audio')
   const sendPos = () => {
-    if (!audio.duration || !isFinite(audio.duration)) return
-    MediaSession.setPositionState({ duration: audio.duration, position: Math.min(audio.currentTime, audio.duration), playbackRate: audio.paused ? 0 : audio.playbackRate }).catch(() => {})
+    const duration = window.getDur()   // la real (el archivo puede decir de más)
+    if (!duration || !isFinite(duration)) return
+    MediaSession.setPositionState({ duration, position: Math.min(audio.currentTime, duration), playbackRate: audio.paused ? 0 : audio.playbackRate }).catch(() => {})
   }
   for (const ev of ['play', 'pause', 'seeked', 'durationchange', 'ratechange']) audio.addEventListener(ev, sendPos)
   setInterval(() => { if (!audio.paused) sendPos() }, 5000)
@@ -422,6 +424,13 @@ window.api = {
   netAlbums: async q => (await Internet.albums({ q })).items.map(a => ({ ...a, thumb: window.Online.fixThumb(a.thumb) })),
   netAlbum: async (url, album) => (await Internet.album({ url })).items.map(it => ({ ...window.Online.toSong(it), album: album || '' })),
   netRelated: async id => (await Internet.related({ id })).items.map(it => window.Online.toSong(it)),
+  // Lo que sigue solo al acabarse la fila. En Android las "relacionadas" son videos de YouTube (de todo, no
+  // sólo música): se pide la radio de YouTube Music de la canción, que es una lista
+  netRadio: async id => {
+    if (IOS) return window.api.netRelated(id)
+    const r = await Internet.album({ url: `https://www.youtube.com/watch?v=${id}&list=RDAMVM${id}` })
+    return r.items.map(it => window.Online.toSong(it)).filter(s => s.id !== id)
+  },
   // El enlace pasa por la app (MainActivity /_net_): directo de googlevideo el motor de audio lo dejaba mudo
   netStream: async id => {
     const r = await Internet.stream({ id, quality: localStorage.getItem('sd.netQuality')?.replace(/"/g, '') || 'normal' })

@@ -137,11 +137,13 @@ function toFileUrl(p) {
 const fileName = p => p.split(/[\\/]/).pop()
 
 // La duración que dice el archivo; en las de internet, si es mucho más que la real (YouTube la sabe), la
-// real: el iPhone mide al doble el audio HE-AAC y quedaban minutos de silencio al final
+// real. Los .m4a de YouTube traen su duración dos veces (en el encabezado y en sus pedazos) y el iPhone las
+// suma: 4 minutos salían como 8, con silencio al final. Las descargadas son el mismo archivo: igual, al doble
 function getDur() {
-  const real = currentSong?.online ? currentSong.duration || 0 : 0
-  if (!isFinite(audio.duration)) return currentSong?.duration || 0
-  return real && audio.duration > real * 1.3 ? real : audio.duration
+  const s = currentSong, real = s?.duration || 0, d = audio.duration
+  if (!isFinite(d)) return real
+  if (s?.online) return real && d > real * 1.3 ? real : d
+  return real && /\.m4a$/i.test(s?.path || '') && d > real * 1.8 && d < real * 2.2 ? real : d
 }
 
 function folderName(s) {

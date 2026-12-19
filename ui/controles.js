@@ -195,7 +195,7 @@ audio.addEventListener('ended', () => { if (!fakeEnd) songEnded() })
 let fakeEnd = null
 audio.addEventListener('timeupdate', () => {
   const s = currentSong
-  if (!s?.online || fakeEnd === s || !isFinite(audio.duration)) return
+  if (!s || fakeEnd === s || !isFinite(audio.duration)) return
   const dur = getDur()
   if (dur < audio.duration && audio.currentTime >= dur + 0.5) { fakeEnd = s; songEnded() }
 })
@@ -227,7 +227,19 @@ function updateMediaSession() {
     title: s.title, artist: s.artist || '', album: s.album || '',
     artwork: s.cover ? [{ src: s.cover, sizes: '400x400', type: 'image/jpeg' }] : [],
   })
+  if (s.duration) sendPosition(s.duration, 0)   // la de esta canción desde ya (no la de la anterior)
 }
+// Pantalla de bloqueo: la duración y por dónde va las dice la app. Si no, el sistema toma la del archivo, que en
+// el iPhone puede salir al doble (decía que una canción que ya acabó iba a la mitad)
+function sendPosition(duration, position) {
+  const ms = navigator.mediaSession
+  if (!ms?.setPositionState || ms.ownPosition || !(duration > 0) || !isFinite(duration)) return   // (Android la manda en api-mobile.js)
+  try { ms.setPositionState({ duration, position: Math.max(0, Math.min(position || 0, duration)), playbackRate: audio.playbackRate || 1 }) } catch {}
+}
+let positionAt = 0
+const syncPosition = () => { if (currentSong) { positionAt = Date.now(); sendPosition(getDur(), audio.currentTime) } }
+for (const ev of ['loadedmetadata', 'durationchange', 'playing', 'pause', 'seeked', 'ratechange']) audio.addEventListener(ev, syncPosition)
+audio.addEventListener('timeupdate', () => { if (Date.now() - positionAt > 5000) syncPosition() })
 
 if ('mediaSession' in navigator) {
   const ms = navigator.mediaSession

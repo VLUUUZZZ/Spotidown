@@ -79,7 +79,8 @@ function renderQueue() {
   if (currentSong) now.appendChild(miniRow(currentSong, null, true))
   const up = upcoming(50)
   $('queue-next-label').textContent = up.length
-    ? `A continuación${playContext ? ' de: ' + playContext.title : ''}`
+    ? autoPicks.has(filtered[up[0]]) ? 'A continuación: canciones parecidas'
+    : `A continuación${playContext ? ' de: ' + playContext.title : ''}`
     : !currentSong ? 'La cola está vacía'
     : repeatMode === 1 ? 'Se repetirá la lista' : 'Después sonarán canciones parecidas'
   const frag = document.createDocumentFragment()

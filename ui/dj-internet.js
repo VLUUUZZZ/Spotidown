@@ -475,7 +475,7 @@ async function djChange(fn, { interrupt = false } = {}) {
 // La frase preparada dice una hora que ya no cuadra (adelantaste o pausaste la canción)
 // Lo que falta para que acabe el bloque: lo que queda de esta canción + las que siguen
 function blockLeftMs() {
-  const now = isFinite(audio.duration) ? (audio.duration - audio.currentTime) * 1000 : 0
+  const now = isFinite(audio.duration) ? (getDur() - audio.currentTime) * 1000 : 0
   return now + upcoming(99).reduce((a, i) => a + (filtered[i]?.duration || 0) * 1000, 0)
 }
 

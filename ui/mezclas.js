@@ -155,7 +155,7 @@ function mixTick() {
       if (mixPlanFor === key) mixPlan = MixPlan.choosePlan(A, B, { gapless: gaplessPair(cur, next, A) })
     }).catch(() => {})
   }
-  const dur = audio.duration
+  const dur = getDur()
   if (!isFinite(dur) || dur <= 0) return
   // a 8 s del final sin análisis todavía: transición suave de respaldo
   if (!mixPlan && dur - audio.currentTime <= 8) mixPlan = MixPlan.choosePlan(null, null, {})
@@ -250,8 +250,7 @@ function cosine(a, b) {
 async function startRadio(seed, { quiet = false } = {}) {
   if (!seed) return
   setBg('radio', 'Armando radio…')
-  const list = await similarSongs(seed)
-  setBg('radio', '')
+  const list = await moreLike(seed, [seed]).finally(() => setBg('radio', ''))
   const ctx = { key: 'radio:' + seed.path, title: `Radio de ${seed.title}` }
   if (seed === currentSong) {
     // Sigue sonando la misma canción; sólo cambia lo que viene después
@@ -268,17 +267,52 @@ async function startRadio(seed, { quiet = false } = {}) {
   if (!quiet && rightMode !== 'queue') setRight('queue')
 }
 
+// Con qué seguir después de `seed`: parecidas tuyas y, si son pocas o la canción es de internet, las de la
+// radio de YouTube Music (misma vibra y mismos artistas). Antes sólo se buscaba en lo tuyo: con poca
+// música en el teléfono no salía nada y se quedaba en silencio. `skip`: las que ya están en la fila
+async function moreLike(seed, skip = []) {
+  const net = !!api.netSearch && navigator.onLine && !netDown()
+  const has = new Set([seed, ...skip.slice(-150)].map(songKey))
+  const usable = s => !has.has(songKey(s)) && (net || !s.online)
+  const ownP = similarSongs(seed, { quick: true }).catch(() => [])
+  const netP = net && (seed.online || allSongs.length < 30) ? withTimeout(netRadioOf(seed), 15000).catch(() => []) : null
+  const own = (await ownP).filter(usable)
+  if (own.length >= 10 && !seed.online) return own
+  const mine = new Map(allSongs.filter(s => !s.online).map(s => [songKey(s), s]))   // si ya la tienes, la tuya
+  const found = net ? (await (netP || withTimeout(netRadioOf(seed), 15000).catch(() => []))).map(s => mine.get(songKey(s)) || s) : []
+  // de internet en su orden (primero lo más parecido) y una tuya cada cuatro
+  const out = [], rest = [...own]
+  const add = s => { if (s && usable(s)) { has.add(songKey(s)); out.push(s) } }
+  if (seed.online) found.forEach((s, i) => { add(s); if (i % 4 === 3) add(rest.shift()) })
+  rest.forEach(add)
+  found.forEach(add)
+  // Sin red y sin parecidas: lo tuyo, primero lo que más oyes
+  if (!out.length) allSongs.filter(usable).map(s => [s, (1 + affinity(s)) * Math.random()]).sort((a, b) => b[1] - a[1]).forEach(([s]) => add(s))
+  // lo que acabas de oír, hasta el final
+  const heard = new Set(recentPaths.slice(0, 15))
+  return [...out.filter(s => !heard.has(s.path)), ...out.filter(s => heard.has(s.path))].slice(0, 50)
+}
+async function netRadioOf(seed) {
+  const artist = splitArtists(seed.artist)[0] || ''
+  const id = seed.online ? seed.id : (await api.netSearch(`${artist} ${cleanTitle(seed.title)}`))[0]?.id
+  const list = id ? (await (api.netRadio || api.netRelated)(id).catch(() => [])).filter(isSongLike) : []
+  // pocas: más del mismo artista
+  if (list.length < 5 && artist) list.push(...(await api.netSearch(artist).catch(() => [])).filter(s => isSongLike(s) && splitArtists(s.artist).some(a => fold(a) === fold(artist))))
+  return Online.dedupe(list, [], songKey)
+}
+
 // Hasta 50 canciones parecidas a `seed`, en orden barajado ponderado (radio y DJ)
-async function similarSongs(seed) {
+async function similarSongs(seed, { quick = false } = {}) {
   const q = lookupOf(seed)
   let sim = null
   if (lfm.ready && q) {
     try {
       if (!(q.key in lfm.tracks)) {
-        const r = await api.lastfmTags(q)
+        // (quick: la cola de géneros puede tardar minutos en el celular; la música no espera tanto)
+        const r = await (quick ? withTimeout(api.lastfmTags(q), 4000).catch(() => null) : api.lastfmTags(q))
         if (r) { lfm.tracks[q.key] = r.track; lfm.artists[q.akey] = r.artist; applyTags(seed) }
       }
-      sim = await api.lastfmSimilar(q)
+      sim = await (quick ? withTimeout(api.lastfmSimilar(q), 6000) : api.lastfmSimilar(q))
     } catch {}
   }
 

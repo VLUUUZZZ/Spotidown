@@ -90,6 +90,8 @@ before(async () => {
   // los avisos de la app (notify) quedan a la mano para revisarlos
   await page(`window.__notes = []; window.addEventListener('sd-note', e => __notes.push(e.detail)); return true`)
   await until(`return typeof allSongs !== 'undefined' && allSongs.filter(s => !s.online).length === ${SONGS.length}`, 20000)
+  // lo que sigue solo al acabarse la fila se pide a YouTube: aquí no (las pruebas no usan internet)
+  await page(`window.netRadioOf = async () => []; return 1`)
 })
 
 after(async () => {
@@ -416,6 +418,56 @@ test('de internet: si la pausas reconectándose no vuelve sola, y al darle play 
     await page(`audio.currentTime = 12; currentSong = __l; filtered = [__l]; audio.dispatchEvent(new Event('error')); return 1`)
     await until(`return !audio.paused && audio.currentTime > 12.2 && netSrc === ''`)
   } finally { await page(`window.netStreamFor = __nsf; window.__down = false; audio.pause(); return 1`) }
+})
+
+test('una sola canción buscada: lo que sigue se prepara mientras suena y al acabar continúa sola', { skip }, async () => {
+  try {
+    await page(`
+      const l = allSongs.find(s => s.title === 'Prueba Uno')
+      window.__nsf = window.netStreamFor; window.__nro = window.netRadioOf; window.__asked = []; window.__l = l
+      window.netStreamFor = async s => { __asked.push(s.title); return { url: toFileUrl(l.path) } }
+      const mk = (n, t) => ({ ...Online.toSong({ id: 'continua' + String(n).padStart(3, '0'), title: t, artist: 'Banda ' + n }), duration: 40 })
+      window.netRadioOf = async () => [1, 2, 3, 4, 5].map(n => mk(n, 'Parecida ' + n))
+      window.__mk = mk
+      playList([mk(0, 'La Buscada')], 0, { key: 'search:', title: 'Búsqueda' }); return 1`)
+    // todavía suena y ya está lista la siguiente (con su enlace): con el teléfono bloqueado no hay que buscar nada
+    await until(`return !audio.paused && upcoming(1).length > 0 && __asked.includes('Parecida 1')`, 15000)
+    assert.deepEqual(await page(`return [currentSong.title, filtered[upcoming(1)[0]].title]`), ['La Buscada', 'Parecida 1'])
+    await page(`audio.currentTime = 39; return 1`)
+    await until(`return currentSong.title === 'Parecida 1' && !audio.paused && audio.currentTime > 0.2`, 15000)
+    // YouTube no contesta: sigue con algo tuyo, no se queda callada
+    await page(`window.netRadioOf = async () => { throw new Error('sin red') }; playList([__mk(9, 'Otra Buscada')], 0, { key: 'search:', title: 'Búsqueda' })
+      await new Promise(r => setTimeout(r, 700)); audio.currentTime = 39.5; return 1`)
+    await until(`return currentSong.title !== 'Otra Buscada' && !currentSong.online && !audio.paused`, 15000)
+    // con repetir la lista, o de invitado con amigos, no se agrega nada
+    assert.deepEqual(await page(`
+      playList([__l], 0, SONGS_CTX); const out = []
+      repeatMode = 1; out.push(await prepareNext()); repeatMode = 0
+      jam.role = 'guest'; out.push(await prepareNext()); jam.role = null
+      return [...out, filtered.length]`), [false, false, 1])
+  } finally { await page(`window.netStreamFor = __nsf; window.netRadioOf = __nro; repeatMode = 0; jam.role = null; audio.pause(); return 1`) }
+})
+
+test('pantalla de bloqueo: recibe la duración real aunque el archivo diga el doble, también en las descargadas', { skip }, async () => {
+  try {
+    await page(`
+      const l = allSongs.find(s => s.title === 'Prueba Uno')
+      window.__pos = []; window.__sps = navigator.mediaSession.setPositionState.bind(navigator.mediaSession)
+      Object.defineProperty(navigator.mediaSession, 'setPositionState', { configurable: true, value: p => { __pos.push(p); __sps(p) } })
+      playList([l, allSongs.find(s => s.title === 'Prueba Dos')], 0, SONGS_CTX); return 1`)
+    await until(`return !audio.paused && audio.currentTime > 0.3`)
+    assert.ok(Math.abs(await page(`return __pos.at(-1).duration`) - 40) < 1)
+    // la misma como la ve el iPhone: el archivo dice 40 s y la canción dura 20
+    const seen = await page(`
+      const out = [], real = currentSong
+      for (const s of [{ ...real, online: true, duration: 20 }, { ...real, path: '/x/Descargada.m4a', duration: 20 }, { ...real, path: '/x/otra.mp3', duration: 20 }]) {
+        currentSong = s; syncPosition(); out.push(Math.round(__pos.at(-1).duration))
+      }
+      currentSong = { ...real, path: '/x/Descargada.m4a', duration: 20 }; audio.currentTime = 20
+      return out`)
+    assert.deepEqual(seen, [20, 20, 40])   // (un .mp3 no se toca: ahí la duración calculada puede fallar)
+    await until(`return currentSong.title === 'Prueba Dos' && !audio.paused`)   // y al llegar a la real pasa a la siguiente
+  } finally { await page(`delete navigator.mediaSession.setPositionState; audio.pause(); return 1`) }
 })
 
 test('repetir una de internet que dice durar de más: da vueltas sin quedarse callada', { skip }, async () => {
