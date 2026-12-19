@@ -58,6 +58,10 @@ Lo que se toca está en `ui/` y es el mismo código para todos; cada sistema só
 | Accesos rápidos (`spotidownapp://…`, `ui/enlaces.js`) | Clic derecho en el ícono | Mantener el ícono y widget | Mantener el ícono, Atajos y Siri |
 | Compartir tarjetas | Se guarda la imagen | Menú de compartir | Menú de compartir |
 | Música tuya | Carpeta Música | Carpeta Music | Archivos → Spotidown |
+| Canciones de internet | Se bajan completas mientras suenan (`net-cache.js`) | Igual (`NetCache.java`) | Igual (`internet-ios.js`), y si YouTube deja de confiar en la sesión de BotGuard se pide otra |
+| Repetir una de internet | Las últimas 15 siguen guardadas al cerrar la app | Igual | Igual |
+| Al acabarse la fila | Sigue con parecidas (tuyas o la radio de YouTube Music) | Igual | Igual |
+| Controles del sistema | Teclas multimedia y MPRIS | Notificación y pantalla de bloqueo | Pantalla de bloqueo y Centro de control |
 
 Sólo en escritorio: Claude como cerebro de Nat, la voz Dalia y el análisis de audio de canciones nuevas (los celulares usan el que ya hizo la compu).
 

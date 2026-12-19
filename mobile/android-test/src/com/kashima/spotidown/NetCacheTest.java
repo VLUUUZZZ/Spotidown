@@ -18,6 +18,7 @@ public class NetCacheTest {
     check("normal", "", true);
     check("503, 403, otro rango y conexión cortada", "54rc", true);
     // contesta vacío siempre: antes volvía a pedir sin parar (miles de veces por segundo)
+    reopen();
     int asked = emptyLoop();
     System.out.println((asked < 20 ? "ok  " : "MAL ") + "respuesta vacía: " + asked + " peticiones en 3 s");
     if (asked >= 20) failures++;
@@ -65,6 +66,28 @@ public class NetCacheTest {
     try (InputStream in = c.reader(1000)) { int k; while ((k = in.read(b, 0, b.length)) > 0) out.write(b, 0, k); }
     boolean ok = Arrays.equals(out.toByteArray(), Arrays.copyOfRange(SONG, 1000, SONG.length)) == expectComplete;
     System.out.println((ok ? "ok  " : "MAL ") + name + ": completa e idéntica (" + n.get() + " peticiones)");
+    if (!ok) failures++;
+  }
+
+  // Ya completa, se cierra la app y se vuelve a abrir sin internet: sigue sonando desde el archivo
+  static void reopen() throws Exception {
+    AtomicInteger n = new AtomicInteger();
+    HttpServer s = server("", n);
+    String u = "http://127.0.0.1:" + s.getAddress().getPort() + "/?itag=140";
+    File d = java.nio.file.Files.createTempDirectory("netcache").toFile();
+    NetCache.init(d);
+    NetCache c = NetCache.get("guardada", u);
+    try (InputStream in = c.reader(0)) { byte[] b = new byte[65536]; while (in.read(b, 0, b.length) > 0) {} }
+    for (int i = 0; i < 50 && !new File(d, "guardada.m4a.done").exists(); i++) Thread.sleep(20);
+    new File(d, "otra.bin").createNewFile();
+    s.stop(0);
+    NetCache.init(d);   // (la app se volvió a abrir)
+    NetCache again = NetCache.get("guardada", "http://127.0.0.1:1/?itag=140");
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    byte[] b = new byte[30_000];
+    try (InputStream in = again.reader(0)) { int k; while ((k = in.read(b, 0, b.length)) > 0) out.write(b, 0, k); }
+    boolean ok = Arrays.equals(out.toByteArray(), SONG) && !new File(d, "otra.bin").exists();
+    System.out.println((ok ? "ok  " : "MAL ") + "al volver a abrir la app sigue desde el archivo, sin internet");
     if (!ok) failures++;
   }
 

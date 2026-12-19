@@ -188,11 +188,26 @@ test('sin red de plano: error en lugar de quedarse esperando', async () => {
   s.close()
 })
 
-test('sólo se guardan las últimas 5', async () => {
+test('las completas siguen sirviendo al volver a abrir la app (sin internet); lo que quedó a medias se borra', async () => {
   const s = await serve(), dir = tmp(), c = createNetCache(dir, opts)
-  for (const k of 'abcdefg') await c.open(k, s.url)
-  assert.equal(c.size(), 5)
+  const e = await c.open('vid00000001-normal', s.url)
+  assert.ok((await body(c.respond(e, 'bytes=0-'))).equals(data))
+  for (let i = 0; i < 50 && !e.done; i++) await new Promise(r => setTimeout(r, 20))
+  fs.writeFileSync(path.join(dir, 'otra-normal-9.bin'), 'a medias')
+  s.close()
+  const c2 = createNetCache(dir, opts)   // (la app se volvió a abrir)
+  const again = c2.get('vid00000001-normal')
+  assert.ok(again, 'la encontró')
+  assert.equal(again.mime, 'audio/mp4')
+  assert.ok((await body(c2.respond(again, 'bytes=1000-'))).equals(data.subarray(1000)))
+  assert.ok(!fs.existsSync(path.join(dir, 'otra-normal-9.bin')))
+})
+
+test('sólo se guardan las últimas 15', async () => {
+  const s = await serve(), dir = tmp(), c = createNetCache(dir, opts)
+  for (const k of 'abcdefghijklmnopq') await c.open(k, s.url)
+  assert.equal(c.size(), 15)
   assert.equal(c.get('a'), null)
-  assert.ok(c.get('g'))
+  assert.ok(c.get('q'))
   s.close()
 })

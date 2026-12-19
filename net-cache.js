@@ -4,8 +4,8 @@ const path = require('path')
 // Canciones de internet que se están escuchando (en el celular: NetCache.java): se bajan completas a
 // un archivo temporal mientras suenan y el reproductor lee de ese archivo. Si se cae la red a media
 // canción se sigue desde donde iba, y si YouTube ya no acepta la dirección se pide otra del mismo
-// formato. Se guardan las últimas 5 (repetir una no gasta datos).
-const KEEP     = 5
+// formato. Se guardan las últimas 15, también al cerrar la app (repetir una no gasta datos).
+const KEEP     = 15
 const CHUNK    = 1024 * 1024       // por pedazos: de un jalón YouTube lo entrega a la velocidad de la canción
 const GIVE_UP  = 2 * 60 * 1000     // sin avanzar
 const RETRY_MS = 1500
@@ -38,12 +38,25 @@ function stillValid(url) {
   try { const exp = +new URL(url).searchParams.get('expire'); return exp > 0 && exp * 1000 > Date.now() + 30000 } catch { return false }
 }
 
+// Una ya completa toma el nombre "<clave>.<m4a|webm>.done": al abrir la app sirve tal cual (sin internet)
+const doneName = (key, mime) => `${key.replace(/[^\w-]/g, '_')}.${/webm/.test(mime) ? 'webm' : 'm4a'}.done`
+
 function createNetCache(dir, { retryMs = RETRY_MS, giveUpMs = GIVE_UP, chunk = CHUNK, log = () => {} } = {}) {
-  // Las de la sesión anterior ya no sirven
-  try { fs.rmSync(dir, { recursive: true, force: true }) } catch {}
   fs.mkdirSync(dir, { recursive: true })
   const all = new Map()   // clave → entrada (la última usada va al final)
   let seq = 0
+  const entry = (key, props) => ({ key, failed: false, dropped: false, running: false, waiters: new Set(),
+    wake() { for (const w of [...this.waiters]) w() }, ...props })
+  // Las completas de la vez pasada siguen (las más recientes); lo que quedó a medias se borra
+  try {
+    const files = fs.readdirSync(dir).map(name => { const p = path.join(dir, name); try { return { name, p, st: fs.statSync(p) } } catch { return null } }).filter(Boolean)
+    for (const f of files.sort((a, b) => a.st.mtimeMs - b.st.mtimeMs)) {
+      const m = /^([\w-]+)\.(m4a|webm)\.done$/.exec(f.name)
+      if (!m || !f.st.size) { fs.rmSync(f.p, { force: true }); continue }
+      all.set(m[1], entry(m[1], { file: f.p, mime: m[2] === 'webm' ? 'audio/webm' : 'audio/mp4', total: f.st.size, have: f.st.size, done: true }))
+    }
+    while (all.size > KEEP) { const k = all.keys().next().value; fs.rmSync(all.get(k).file, { force: true }); all.delete(k) }
+  } catch {}
 
   function touch(key) {
     const e = all.get(key)
@@ -66,12 +79,8 @@ function createNetCache(dir, { retryMs = RETRY_MS, giveUpMs = GIVE_UP, chunk = C
     const first = await fetchRange(url, 0, chunk - 1, headers)
     if (first.bad) { log('audio', 'respuesta mala al empezar: ' + first.bad); throw new Error('respuesta mala: ' + first.bad) }
     if (!first.bytes || !first.total) throw new Error('http ' + first.status)
-    const e = {
-      key, url, headers, refresh, mime: first.mime, total: first.total, have: 0, failed: false, dropped: false, running: false,
-      file: path.join(dir, `${key.replace(/[^\w-]/g, '_')}-${++seq}.bin`),
-      waiters: new Set(),
-      wake() { for (const w of [...this.waiters]) w() },
-    }
+    const e = entry(key, { url, headers, refresh, mime: first.mime, total: first.total, have: 0,
+      file: path.join(dir, `${key.replace(/[^\w-]/g, '_')}-${++seq}.bin`) })
     await fs.promises.writeFile(e.file, first.bytes)
     e.have = first.bytes.length
     drop(key)
@@ -90,7 +99,8 @@ function createNetCache(dir, { retryMs = RETRY_MS, giveUpMs = GIVE_UP, chunk = C
   const fail = (reason, msg, cut = false) => Object.assign(new Error(msg), { reason, cut })
 
   async function download(e) {
-    if (e.running || e.have >= e.total) return
+    if (e.running || e.done) return
+    if (e.have >= e.total) { await finish(e); return }
     e.running = true
     e.failed = false
     e.reason = null
@@ -144,8 +154,15 @@ function createNetCache(dir, { retryMs = RETRY_MS, giveUpMs = GIVE_UP, chunk = C
     } finally {
       e.running = false
       await out?.close().catch(() => {})
+      await finish(e)
       e.wake()
     }
+  }
+  // Completa: toma su nombre final (la próxima vez que abras la app sigue sirviendo)
+  async function finish(e) {
+    if (e.failed || e.dropped || e.done || e.have < e.total) return
+    const to = path.join(dir, doneName(e.key, e.mime))
+    try { await fs.promises.rename(e.file, to); e.file = to; e.done = true } catch {}
   }
 
   // Espera a que ya esté bajado el byte `pos`

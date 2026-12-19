@@ -44,7 +44,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(InternetPlugin.class);   // música de internet (InternetPlugin.java)
         super.onCreate(savedInstanceState);
         // Canciones de internet que suenan (NetCache): lo de otras veces se borra al abrir
-        NetCache.dir = new File(getCacheDir(), "net");
+        NetCache.init(new File(getCacheDir(), "net"));
         File[] old = NetCache.dir.listFiles();
         if (old != null) for (File f : old) f.delete();
         // Android 13+: los controles de la notificación necesitan este permiso

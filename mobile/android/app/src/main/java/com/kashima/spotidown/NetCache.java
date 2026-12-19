@@ -21,16 +21,17 @@ import java.util.Map;
  * datos la conexión se moría y la canción se paraba ("Reconectando…"). Ahora, si se cae a media
  * descarga, se sigue desde donde iba (y si YouTube ya no acepta la dirección vieja por el cambio de
  * red, se pide una nueva del mismo formato). Una canción pesa 3–5 MB: en unos segundos ya está toda
- * en el celular y la red deja de importar. Se guardan las últimas 5 (repetir una no gasta datos).
+ * en el celular y la red deja de importar. Se guardan las últimas 15, también al cerrar la app (repetir una no
+ * gasta datos): ya completa toma el nombre "<id>.<m4a|webm>.done" y al abrir la app sirve tal cual.
  */
 class NetCache {
     static File dir;
-    private static final int KEEP = 5;
+    private static final int KEEP = 15;
     private static final long CHUNK = 1024 * 1024;   // por pedazos: de un jalón YouTube lo entrega a la velocidad de la canción
     private static final Map<String, NetCache> all = new LinkedHashMap<>(16, 0.75f, true);
 
     final String id;
-    final File file;
+    volatile File file;
     private String url;
     private final int itag;
     String mime = "audio/mp4";
@@ -45,6 +46,33 @@ class NetCache {
         int t = -1;
         try { t = Integer.parseInt(android.net.Uri.parse(url).getQueryParameter("itag")); } catch (Exception ignored) {}
         this.itag = t;
+    }
+
+    // Una que ya estaba completa de la vez pasada
+    private NetCache(String id, File done, String mime) {
+        this.id = id;
+        this.url = null;
+        this.itag = -1;
+        this.file = done;
+        this.mime = mime;
+        this.total = this.have = done.length();
+    }
+
+    /** Al abrir la app: dónde van y las completas de la vez pasada (lo que quedó a medias se borra) */
+    static void init(File d) {
+        dir = d;
+        synchronized (all) {
+            all.clear();
+            File[] files = d.listFiles();
+            if (files == null) return;
+            java.util.Arrays.sort(files, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+            for (File f : files) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("^([A-Za-z0-9_-]+)\\.(m4a|webm)\\.done$").matcher(f.getName());
+                if (!m.matches() || f.length() == 0) { f.delete(); continue; }
+                all.put(m.group(1), new NetCache(m.group(1), f, "webm".equals(m.group(2)) ? "audio/webm" : "audio/mp4"));
+            }
+            while (all.size() > KEEP) { String old = all.keySet().iterator().next(); NetCache o = all.remove(old); if (o != null) o.file.delete(); }
+        }
     }
 
     /** El de esta canción (lo empieza a bajar si no estaba); null si no se pudo ni empezar */
@@ -137,6 +165,11 @@ class NetCache {
         } catch (Exception e) {
             failed = true;
         } finally {
+            // completa: toma su nombre final (la próxima vez que abras la app sigue sirviendo)
+            if (!failed && total > 0 && have >= total) {
+                File done = new File(file.getParentFile(), id.replaceAll("[^A-Za-z0-9_-]", "_") + (mime.contains("webm") ? ".webm" : ".m4a") + ".done");
+                if (file.renameTo(done)) file = done;
+            }
             synchronized (lock) { lock.notifyAll(); }
         }
     }
